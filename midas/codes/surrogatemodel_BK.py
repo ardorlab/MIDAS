@@ -54,13 +54,14 @@ def evaluate(solution, input,xsdict):
 
     filename = solution.name + '.inp'
     # create input file based on if an input template is given
-    if not input.burnt_assemblies:
-        if not input.input_template['apply']: 
-            LPs = without_template(solution, input, cwd, filename)
-        elif input.input_template['apply']:
-            with_template(solution, input, cwd, filename)
-    else:
-        LPs, initburnup = burnup_input_generation(solution, input, cwd, filename)
+    # if not input.burnt_assemblies:
+    if not input.input_template['apply']: 
+        LPs = without_template(solution, input, cwd, filename)
+    elif input.input_template['apply']:
+        with_template(solution, input, cwd, filename)
+    # else:
+    #    LPs, initburnup = burnup_input_generation(solution, input, cwd, filename)
+    # there is a way of generating a PARCS input file with burnt assemblies, but I don't think it's really needed here. Just the LPs is enoguh.
 
     ### surrogate depletion here 
     LPs = "".join(LPs).strip().split()
@@ -83,11 +84,121 @@ def evaluate(solution, input,xsdict):
             input.multicycle_suboptimization # if this is a multicycle suboptimization, BU data must be retrieved from the previous cycle
         except NameError: # not a multicycle suboptimization, but has burnt assemblies
             initbumap = initburnup # pull from the burnup_input_generation
-        else: # multicycle suboptimization    
+        else: # multicycle suboptimization
+            
             initbumap = np.zeros((1,81,16)) # initialize to zeroes for fresh assemblies
             
-            # obtain BUs from other assemblies
-            print("placeholder for multicycle optimization")
+            for FA_num in range(len(solution.chromosome)):
+                FA = solution.chromosome[FA_num]
+                # obtain the latest cycle number from chromosome name
+                split_segment = FA.split("-CYC")
+                if len(split_segment) == 2: # fresh fuel should only have one CYC number on it
+                    # print(f"{FA} is fresh fuel, skip")
+                    continue
+                else: 
+                    prev_cyc_num = split_segment[len(split_segment)-2][0]
+                    last_cyc_bumap = cwd / f"cycle_{prev_cyc_num}" / "best_bumap"
+                    prev_idx_num = int(split_segment[len(split_segment)-2].split("_")[1])
+                    # print("used index number",prev_idx_num)
+                    with open(last_cyc_bumap) as ofile: # obtain full BU map from that cycle
+                        bumap_tot = ofile.read().split("\n")
+                   
+                    # the BU map transfer is slighlty complicated due to the mirroring of the assemblies on the left side
+                    # much easier to operate if we set these values based on the number of assemblies
+                    if input.num_assemblies == 157:
+                        mirrored_idxs = [1, 9, 16, 23, 29, 34, 38] # list of mirrored indexes that require special treatment
+                        zeroes = [8,
+                                 17, 
+                                 25, 26,
+                                 34, 35,
+                                 42, 43, 44,
+                                 50, 51, 52, 53,
+                                 58, 59, 60, 61, 62,
+                                 65, 66, 67, 68, 69, 70, 71,
+                                 72, 73, 74, 75, 76, 77, 78, 79, 80]# index of bumap corresponding to zeroes
+                        fa_to_bumap = {0:0,
+                                       1:9, 2:10, 3:11, 4:12, 5:13, 6:14, 7:15, 8:16,
+                                       9:18, 10:19, 11:20, 12:21, 13:22, 14:23, 15:24,
+                                       16:27, 17:28, 18:29, 19:30, 20:31, 21:32, 22:33,
+                                       23:36, 24:37, 25:38, 26:39, 27:40, 28:41,
+                                       29:45, 30:46, 31:47, 32:48, 33:49,
+                                       34:54, 35:55, 36:56, 37:57,
+                                       38:63, 39:64} # key is the FA assembly index, value is the corresponding position in the 81 options for the initbumap
+                    elif input.num_assemblies == 193:
+                        mirrored_idxs = [1, 9, 17, 25, 32, 39, 45]
+                        zeroes = [8,
+                                  17,
+                                  26,
+                                  35,
+                                  43, 44,
+                                  52, 53,
+                                  60, 61, 62,
+                                  67, 68, 69, 70, 71,
+                                  72, 73, 74, 75, 76, 77, 78, 79, 80]
+                        fa_to_bumap = {0:0,
+                                       1:9, 2:10, 3:11, 4:12, 5:13, 6:14, 7:15, 8:16,
+                                       9:18, 10:19, 11:20, 12:21, 13:22, 14:23, 15:24, 16:25,
+                                       17:27, 18:28, 19:29, 20:30, 21:31, 22:32, 23:33, 24:34,
+                                       25:36, 26:37, 27:38, 28:39, 29:40, 30:41, 31:42,
+                                       32:45, 33:46, 34:47, 35:48, 36:49, 37:50, 38:51,
+                                       39:54, 40:55, 41:56, 42:57, 43:58, 44:59,
+                                       45:63, 46:64, 47:65, 48:66}
+                    else:
+                        logger.error("This number of assemblies is not supported for multicycle calculations.")
+
+                    # Step 1: Grab previous burnup info(s) for the assembly. There will be two if the assembly was mirrored
+                    if prev_idx_num == 0: # First assembly is easy to grab, as you do not have to skip any zeroes for non-assembly portions
+                        bu_assembly = bumap_tot[prev_idx_num].split() # split by space, since the entry in the bumap should be a list
+                        bu_assembly = [float(i) for i in bu_assembly]
+                        # print("BU data grabbed from line id 0:",bu_assembly)
+                    else: # if it's any other index, we will have to skip the corresponding "zero" spaces in the burnup map to find the correct history
+                        counter = 1
+                        for line_idx in range(9,len(bumap_tot)): # skip the first nine as this is the "mirrored" row
+                            current_line = bumap_tot[line_idx].split(" ")
+                            current_line = [float(i) for i in current_line]
+                            if current_line[0] == 0: # skip "zero" entries when trying to find the assembly
+                                continue
+                            else:
+                                if counter == prev_idx_num:
+                                    bu_assembly = current_line
+                                    # print(f"BU data grabbed from line id {line_idx}:",bu_assembly)
+                                    if prev_idx_num in mirrored_idxs:
+                                        # also copy the corresponding mirrored line
+                                        # it should be noted that assemblies taken from the "mirrored" section are taken on an especially rare basis
+                                        bu_assembly_mirror = bumap_tot[1 + mirrored_idxs.index(prev_idx_num)].split(" ")
+                                        bu_assembly_mirror = [float(i) for i in bu_assembly_mirror]
+                                        # print("Mirrored BU data grabbed:",bu_assembly_mirror)
+                                counter += 1 # use counter to track corresponding index of the assembly
+                    
+                    # Step 2: Assign the previous burnup info to the NEW location in initbumap
+                    
+                    # Find the position in bumap that corresponds with the new FA_num index
+                    initbumap[0][fa_to_bumap[FA_num]] = bu_assembly
+                    # if not, just add the assembly in the corresponding BU spot as usual
+                    
+
+                    if FA_num in mirrored_idxs: # if the NEW LOCATION is mirrored, you will have to add the assembly again
+                        if prev_idx_num in mirrored_idxs:
+                            initbumap[0][1 + mirrored_idxs.index(FA_num)] = bu_assembly_mirror
+                        else: # if mirroring a non-mirrored assembly, copy the value over twice
+                            initbumap[0][1 + mirrored_idxs.index(FA_num)] = bu_assembly 
+                        # print("After mirror:",initbumap[0][1 + mirrored_idxs.index(FA_num)])
+                        # print("FA is being moved into a mirrored index, so an additional entry should be added to the bumap")  
+                    elif prev_idx_num in mirrored_idxs: # if the OLD LOCATION is mirrored, you have two options to choose from
+                        # to give a 50% chance of each option being picked, we give a 50% chance to replace the assembly with the mirrored assembly BU instead
+                        if np.random.rand() >= 0.5:
+                            initbumap[0][fa_to_bumap[FA_num]] = bu_assembly_mirror
+                            # print("Swap for the mirrored version b/c of 50% chance:",initbumap[0][fa_to_bumap[FA_num]])
+                        # placed as an elif for logic reasons: otherwise, when both the OLD and NEW location were mirrored, there would be a 50% chance for both of the new location to be the same mirrored assembly
+    
+    # for debug: print initial burnup map - can safely remove later if needed         
+    with open("init_bumap","w") as ofile:
+        for burow_idx in range(len(initbumap[0])):
+            for bu_idx in range(len(initbumap[0][burow_idx])-1):
+                ofile.write(f"{initbumap[0][burow_idx][bu_idx]} ") # export the bumap into 81 rows
+            ofile.write(f"{initbumap[0][burow_idx][-1]}") # the last one should have no space
+            if burow_idx != (len(initbumap[0]) - 1):
+                ofile.write("\n") # don't add a newline on the last entry 
 
     Fd_all, Fq_all, maxboron, cycle_length = get_result(LPs, corebulist, xsdict, fabulist, faaxial, total_height, idx11, idx22, initbumap, input.num_assemblies)
     

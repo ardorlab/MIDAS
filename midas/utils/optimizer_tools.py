@@ -566,8 +566,9 @@ class Solution():
                      
                     # print("most recent cycle",most_recent_cycle)
                     for assembly_idx in range(0,len(most_recent_cycle)):
-                        if assembly_to_find in most_recent_cycle[assembly_idx]: # use "in" since twice-burnt assemblies will ahve their location ID at the end, so assembly_to_find won't match exactly
-                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}" # append the index to the name of the batch (which can inclujde previously location history)
+                        if assembly_to_find in most_recent_cycle[assembly_idx]: # use "in" since twice-burnt assemblies will have their location ID at the end, so assembly_to_find won't match exactly
+                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}-CYC{cycle_num+1}" # append the index to the name of the batch (which can include previous location history)
+                            # the current cycle number is also tacked on so that the chromosome name itself can serve as a history tracker for both the first and second burns
                             batch_dict = {'section':(section_idx+1),'constraint':{'type': 'max_quantity', 'value': multdict[assembly_idx]}} # TODO: add multiplicity instead of 4
                             # MAX_QUANTITY USED HERE B/C OF MULTIPLICITY ISSUES
                             cycle_input.fa_options['fuel'][burnt_batch_name] = self.input.fa_options['fuel'][batch['name']] # {'type': 5, 'serial': 'no'} # TODO: type is fresh lol, will need to add a new type for burnt fuel assemblies

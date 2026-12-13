@@ -38,7 +38,6 @@ import numpy as np
 import tensorflow as tf
 import deepxde as dde
 
-
 def init_worker():
     """ 
     Initializes each worker process. This function loads the models 
@@ -701,6 +700,16 @@ def get_result(LPs, corebulist, xsdict, fabulist, faaxial, total_height, idx11, 
             stop
         if complete_flag:
             break
+    # print BU map for run
+    print("WRITING BU MAP FOR RUN:")
+    with open("bumap","w") as ofile:
+        for burow_idx in range(len(bumap[0])):
+            for bu_idx in range(len(bumap[0][burow_idx])-1):
+                ofile.write(f"{bumap[0][burow_idx][bu_idx]} ") # export the bumap into 81 rows
+            ofile.write(f"{bumap[0][burow_idx][-1]}") # the last one should have no space
+            if burow_idx != (len(bumap[0]) - 1):
+                ofile.write("\n") # don't add a newline on the last entry
+
     ## get the Fdmax and Fqmax here 
     pinpower = np.array(pinpower).reshape(-1,153,153,1)
     pinpower_reconstruct = pinmodel.predict(pinpower, verbose=0) # verbose=0 suppresses Keras logs for speed

@@ -53,10 +53,10 @@ def evaluate(solution, mc_input, xsdict):
     # print("Num Gens:",mc_input.num_generations)
     # print("Objectives:",mc_input.objectives)
     # print("Perturbs:",mc_input.perturbation_type)   
-    print("Multicycle Assembly Options:",mc_input.fa_options)
-    print("Multicycle Assembly Params/Genome:",mc_input.genome)
+    # print("Multicycle Assembly Options:",mc_input.fa_options)
+    # print("Multicycle Assembly Params/Genome:",mc_input.genome)
 
-    print("Suboptimization Parameters:",mc_input.suboptimization)
+    # print("Suboptimization Parameters:",mc_input.suboptimization)
 
     for cycle_num in range(mc_input.num_cycles):
         # include a more interpretable printout of each 
@@ -91,8 +91,8 @@ def evaluate(solution, mc_input, xsdict):
             print("THIS IS A FRESH CYCLE, BURNT ASSEMBLIES IS",cycle_input.burnt_assemblies)
             # in the future, when you have burnt assemblies as a possilbe input, this will have to be adjusted to figure out another method of determining is burnt assemvblies are present or not
         else: # all other cycles
-            print("THIS IS A BURNT CYCLE BUT I AM RUNNING THEM FRESH JUST FOR TESTING - CK - cycle num is",cycle_num)
-            cycle_input.burnt_assemblies = False
+            print("THIS IS A BURNT CYCLE - cycle num is",cycle_num)
+            cycle_input.burnt_assemblies = True
             # cycle_input.burnt_assemblies = True # burnt assemblies are present for all other cycles
 
         # ALGORITHM BLOCK
@@ -109,36 +109,36 @@ def evaluate(solution, mc_input, xsdict):
         # add burn assemblies will have to be in the process above!
         # parcs_data can remain the same
         
-        print("Output directory:",cycle_input.results_dir_name)
+        # print("Output directory:",cycle_input.results_dir_name)
         # print("Num cycles:", cycle_input.num_cycles) # this may be an issue for anything that uses the number of cycles as a check
         # print("Optimizer:",cycle_input.methodology)
         # print("Pop Size:",cycle_input.population_size)
         # print("Num Gens:",cycle_input.num_generations)
         # print("Objectives:",cycle_input.objectives)
         # print("Perturbation:",cycle_input.perturbation_type)
-        print("Assembly Options:",cycle_input.fa_options)
+        # print("Assembly Options:",cycle_input.fa_options)
 
 
-        print("Running LP map loader")
+        # print("Running LP map loader")
         optools.LP_map_loader(cycle_input)
 
-        print("Assembly Params/Genome:",cycle_input.genome)
+        # print("Assembly Params/Genome:",cycle_input.genome)
 
         cycle_input = problem_preparation.Prepare_Problem_Values.prepare_calc(cycle_input) # prepare calculation values
         run_single_cycle(cycle_input) # run the single-cycle optimization for this cycle
         # extract info later
 
-    print("MULTICYCLE INPUT MODIFICATION CHECK")
-    print("Chromosome:",solution.chromosome)
-    print("Output directory:",mc_input.results_dir_name)
+    # print("MULTICYCLE INPUT MODIFICATION CHECK")
+    # print("Chromosome:",solution.chromosome)
+    # print("Output directory:",mc_input.results_dir_name)
     # print("Num cycles:",mc_input.num_cycles)
     # print("Optimizer:",mc_input.methodology)
     # print("Pop Size:",mc_input.population_size)
     # print("Num Gens:",mc_input.num_generations)
     # print("Objectives:",mc_input.objectives)
     # print("Perturbs:",mc_input.perturbation_type)
-    print("Assembly Options:",mc_input.fa_options)
-    print("Assembly Params/Genome:",mc_input.genome)
+    # print("Assembly Options:",mc_input.fa_options)
+    # print("Assembly Params/Genome:",mc_input.genome)
 
     # Sum up results of each cycle
     for item in cycle_param_results:
@@ -547,11 +547,16 @@ def run_single_cycle(cycle_input):
     logger.info("Best solution found in optimization: \n")
     for key in best_solution_info:
         logger.info(f'{key}: {best_solution_info[key]}')
-        
+     
     with open(cycle_input.results_dir_name + "/best_solution_chromosome.csv", 'w') as csvfile:
         csvwriter = csv.writer(csvfile, delimiter=',', quoting=csv.QUOTE_NONE)
         csvwriter.writerow(best_solution_info['Chromosome'])
-    
+   
+    # copy the BU map of the best solution to the main cycle directory
+    print("COPYING BEST BURNUPMAP")
+    best_soln_dir_name = f"Gen_{best_solution_info['Generation']}_Indv_{best_solution_info['Individual']}"
+    os.system(f'cp {cycle_input.results_dir_name}/{best_soln_dir_name}/bumap {cycle_input.results_dir_name}/best_bumap')    
+ 
     statistics = optimization_information.optimization_statistics()
     last_gen_key = max(statistics.keys(), key=lambda x: int(x.split('_')[1]))  # Extracts last generation key
     last_gen_data = statistics[last_gen_key]  # Retrieves the statistics for that generation
