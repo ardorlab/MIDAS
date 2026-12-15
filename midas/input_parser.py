@@ -210,7 +210,8 @@ def validate_input(keyword, value):
                                    'total_mass',
                                    'doppler_temperature_coefficient',
                                    'function_output',
-                                   'list_sum']:
+                                   'list_sum',
+                                   'total_fitness_of_cycles']:
                     raise ValueError(f"Requested objective/constraint '{key}' not supported.")
                 if new_key == 'aplhgr':
                     logger.warning("APLHGR requires 3d plotting of pin reconstruction.")
@@ -875,13 +876,23 @@ def validate_input(keyword, value):
         if value not in ["in_out","out_in","checkerboard","low_leakage","none"]:
             raise ValueError("Available loading patterns are: in_out, out_in, checkerboard, low_leakage, none")
 
-    elif keyword == 'num_cycles':
+    elif keyword == 'cycle_length_plan':
         try:
-            value = int(value)
-            if value <= 0:
-                raise ValueError("Number of cycles must be greater than 0")
+            value = str(value).split(' ')
+            for i in range(len(value)):
+                try:
+                    value[i] = int(value[i]) # conver the list to an integer
+                except TypeError:
+                    raise ValueError(f"Cycle #{i+1} should have a length of an integer corresponding to the number of months for the cycle.")
+                
+                if value[i] <= 0:
+                    raise ValueError(f"Cycle #{i+1} must have a length greater than 0")
+                elif value[i] % 6 != 0:
+                    logger.warning(f"Cycle #{i+1} has a length of {value[i]} months! This is not practical for real-life use - cycles should be a multiple of six months.")
+            if len(value) <= 0:
+                raise ValueError("Number of cycles must be greater than 0!")
         except TypeError:
-            raise ValueError(f"Invalid value for 'num_cycles': {value}. Must be an integer.")
+            raise ValueError(f"Invalid value for 'cycle_length_plan': {value}. Must be a list of integers.")
 
     elif keyword == "burnt_assemblies":
         if not isinstance(value, bool):
@@ -1399,7 +1410,8 @@ class Input_Parser():
             info = None
         
         self.loading_pattern = yaml_line_reader(info,'loading_pattern','none')
-        self.num_cycles = yaml_line_reader(info,'num_cycles',1)
+        self.cycle_length_plan = yaml_line_reader(info,'cycle_length_plan',[18,18,18,18,18])
+        self.num_cycles = len(self.cycle_length_plan)
 
         if self.calculation_type in ['single_cycle','eq_cycle','listsum','multi_cycle']:
             self.burnt_assemblies = yaml_line_reader(info, 'burnt_assemblies', False) # flag for turning on the burnt assembly methods further in the process

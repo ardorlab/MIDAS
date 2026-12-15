@@ -74,18 +74,27 @@ def evaluate(solution, mc_input, xsdict):
 
         # GENERAL BLOCK
         cycle_input.calculation_type = "single_cycle" # set to single cycle
-        cycle_input.methodology = mc_input.suboptimization['optimizer']
+        cycle_input.methodology = mc_input.suboptimization['optimizer'] # use the Suboptimization block to get the needed information
         # set initial_temperature and other PSA defaults
-        # code_type: surrogate (maybe?)
-        # results_dreictory_name: smoething not output_files
-        cycle_input.results_dir_name = "cycle_" + str(cycle_num + 1) # might need to adjust this for each cycle that is made
+        cycle_input.results_dir_name = "cycle_" + str(cycle_num + 1)
 
         # OPTIMIZER BLOCK
-        cycle_input.population_size = mc_input.suboptimization['population_size'] # pop size is 1 for simulated annealing
-        cycle_input.num_generations = mc_input.suboptimization['number_of_generations']# set a reasonable number of generations for simulated annealing - temp num for testing
-        # preset objectives for the single-cycle optimization. maybe these can be set based on user input
+        cycle_input.population_size = mc_input.suboptimization['population_size']
+        cycle_input.num_generations = mc_input.suboptimization['number_of_generations']
         cycle_input.objectives = mc_input.suboptimization['objectives']
-    
+
+        # calculate equivalent cycle length based on the main optimization's cycle_length_plan value
+        subcycle_len_dict = {
+            'goal': 'meet_target',
+            'weight': 1.0, # parameterize?
+            'target': mc_input.cycle_length_plan[cycle_num] * 30.5 / 0.95 # Assume 30.5 days in a month and 95% uprate (therefore converting to EFPD)
+            # TODO: Parameterize uprate?
+        }
+        
+        cycle_input.objectives['cycle_length'] = subcycle_len_dict
+
+        print(f"Cycle Length Target of Cycle #{cycle_num + 1} is {mc_input.cycle_length_plan[cycle_num]} months which is {cycle_input.objectives['cycle_length']['target']} EFPDs")
+
         if cycle_num == 0:
             cycle_input.burnt_assemblies = False # no burnt assemblies for the first cycle
             print("THIS IS A FRESH CYCLE, BURNT ASSEMBLIES IS",cycle_input.burnt_assemblies)
