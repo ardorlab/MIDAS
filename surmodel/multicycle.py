@@ -4,6 +4,7 @@ from zipfile import Path
 from midas.codes import surrogatemodel_BK
 from midas.utils import optimizer_tools as optools
 from midas.utils import problem_preparation
+from midas.utils import LWR_fuelcyclecost
 import midas_data
 import csv
 import pickle
@@ -17,6 +18,8 @@ import joblib
 from itertools import repeat
 from pathlib import Path
 
+
+import numpy as np
 import os
 import logging
 import time as TT
@@ -39,10 +42,6 @@ def evaluate(solution, mc_input, xsdict):
     logger.debug(f"Changing to new working directory: {indv_dir}")
     os.chdir(indv_dir)
 
-    # initialize parameter result collector
-    cycle_param_results = {}
-    for obj_key in mc_input.objectives.keys():
-        cycle_param_results[obj_key] = {}
 
     print("MULTICYCLE INPUT:")
     print("Multicycle Chromosome:",solution.chromosome)
@@ -57,6 +56,8 @@ def evaluate(solution, mc_input, xsdict):
     # print("Multicycle Assembly Params/Genome:",mc_input.genome)
 
     # print("Suboptimization Parameters:",mc_input.suboptimization)
+
+    total_cycles_fitness = 0
 
     for cycle_num in range(mc_input.num_cycles):
         # include a more interpretable printout of each 
@@ -82,14 +83,16 @@ def evaluate(solution, mc_input, xsdict):
         cycle_input.population_size = mc_input.suboptimization['population_size']
         cycle_input.num_generations = mc_input.suboptimization['number_of_generations']
         cycle_input.objectives = mc_input.suboptimization['objectives']
-
-        # calculate equivalent cycle length based on the main optimization's cycle_length_plan value
-        subcycle_len_dict = {
-            'goal': 'meet_target',
-            'weight': 1.0, # parameterize?
-            'target': mc_input.cycle_length_plan[cycle_num] * 30.5 / 0.95 # Assume 30.5 days in a month and 95% uprate (therefore converting to EFPD)
-            # TODO: Parameterize uprate?
-        }
+        # calculate cycle length target for this cycle based on the main optimization's cycle_length_plan value
+        try: 
+            subcycle_len_dict = {
+                'goal': 'meet_target',
+                'weight': 1.0, # parameterize?
+                'target': mc_input.cycle_length_plan[cycle_num] * 30.5 / 0.95 # Assume 30.5 days in a month and 95% uprate (therefore converting to EFPD)
+                # TODO: Parameterize uprate?
+            }
+        except:
+            logger.warning("You must define a 'cycle_length_plan' in your input if doing a mutlicycle calculation!")
         
         cycle_input.objectives['cycle_length'] = subcycle_len_dict
 
@@ -123,7 +126,7 @@ def evaluate(solution, mc_input, xsdict):
         # print("Optimizer:",cycle_input.methodology)
         # print("Pop Size:",cycle_input.population_size)
         # print("Num Gens:",cycle_input.num_generations)
-        # print("Objectives:",cycle_input.objectives)
+        print(f"Objectives for cycle {cycle_num+1}: {cycle_input.objectives}")
         # print("Perturbation:",cycle_input.perturbation_type)
         # print("Assembly Options:",cycle_input.fa_options)
 
@@ -135,14 +138,49 @@ def evaluate(solution, mc_input, xsdict):
 
         cycle_input = problem_preparation.Prepare_Problem_Values.prepare_calc(cycle_input) # prepare calculation values
         run_single_cycle(cycle_input) # run the single-cycle optimization for this cycle
+
         # extract info later
+        with open(f"cycle_{cycle_num+1}/optimizer_results.csv",'r') as ofile:
+            result_lines = ofile.readlines()
+            best_fitness = float(result_lines[1].split(",")[2]) # initialize "best_fitness" value
+            # print("initialized fitness",best_fitness)
+            for line_idx in range(2,len(result_lines)): # obtain the best fitness in this cycle
+                # start at line 2 (line 0 is the headers, and best_fitness is initialized to line 1)
+                if float(result_lines[line_idx].split(",")[2]) > best_fitness:
+                    best_fitness = float(result_lines[line_idx].split(",")[2])
+            # print("best fitness",best_fitness)
+        total_cycles_fitness += best_fitness # sum the fitnesses of the "best chromosomes" for each cycle
+        # print("total cycle fitness",total_cycles_fitness)
+
+    if 'equilibrium_deviation' in mc_input.objectives.keys():
+        eq_burnups = []
+        for eq_cyc_num in range(mc_input.objectives['equilibrium_deviation']['equilibrium_cycles']):
+            # obtain all the BU information
+            # print(f"Info obtained from cycle {mc_input.num_cycles - eq_cyc_num}")
+            with open(f"cycle_{mc_input.num_cycles - eq_cyc_num}/best_bumap",'r') as ofile:
+                bu_list = ofile.read().split("\n")
+                new_bu_list = []
+                for line in bu_list:
+                    line = line.split(" ") # clean up BU into a float list
+                    line = [float(i) for i in line] # convert string back to floats
+                    new_bu_list.append(line)
+                eq_burnups.append(new_bu_list)
+        total_std_dev = 0
+        # calculate standard deviation between BUs at each index
+        for assembly_idx in range(len(eq_burnups[0])):
+            for level_idx in range(len(eq_burnups[0][assembly_idx])): # for all 16 sections of the assembly
+                # calculate average
+                bu_vals = []
+                for cyc_bu in eq_burnups:
+                    bu_vals.append(cyc_bu[assembly_idx][level_idx])
+                total_std_dev += np.std(bu_vals,ddof=1)
+                # print(f"New std dev is {total_std_dev} after calculating the deviation at Assembly {assembly_idx} level {level_idx}, the BUs were {bu_vals}")
 
     # print("MULTICYCLE INPUT MODIFICATION CHECK")
     # print("Chromosome:",solution.chromosome)
     # print("Output directory:",mc_input.results_dir_name)
     # print("Num cycles:",mc_input.num_cycles)
     # print("Optimizer:",mc_input.methodology)
-    # print("Pop Size:",mc_input.population_size)
     # print("Num Gens:",mc_input.num_generations)
     # print("Objectives:",mc_input.objectives)
     # print("Perturbs:",mc_input.perturbation_type)
@@ -150,9 +188,12 @@ def evaluate(solution, mc_input, xsdict):
     # print("Assembly Params/Genome:",mc_input.genome)
 
     # Sum up results of each cycle
-    for item in cycle_param_results:
-        cycle_param_results[item] = 5
-        solution.parameters[item]['value'] = cycle_param_results[item]
+    # Total Fitness
+    if "total_fitness_of_cycles" in mc_input.objectives.keys(): 
+        solution.parameters['total_fitness_of_cycles']['value'] = total_cycles_fitness
+    # Equilibrium Deviation
+    if "equilibrium_deviation" in mc_input.objectives.keys():
+        solution.parameters['equilibrium_deviation']['value'] = total_std_dev
 
     # process cycle_param_results to get final numbers for solution fitness function params
     
@@ -304,12 +345,12 @@ def run_single_cycle(cycle_input):
         
         print("------------ CHECK 3: Results Evaluated ------------")
 
-        # if 'cost_fuelcycle' in optimizer2.input.objectives.keys():
-        #     for soln in optimizer2.population.current:
-        #         soln.parameters = LWR_fuelcyclecost.get_fuelcycle_cost(soln, optimizer2.input)
-        # if 'av_fuelenrichment' in optimizer2.input.objectives.keys():
-        #     for soln in optimizer2.population.current:
-        #         soln.parameters = LWR_averageenrichment.get_avfuelenrichment(soln, optimizer2.input)
+        if 'cost_fuelcycle' in optimizer2.input.objectives.keys():
+            for soln in optimizer2.population.current:
+                soln.parameters = LWR_fuelcyclecost.get_fuelcycle_cost(soln, optimizer2.input)
+        if 'av_fuelenrichment' in optimizer2.input.objectives.keys():
+            for soln in optimizer2.population.current:
+                soln.parameters = LWR_averageenrichment.get_avfuelenrichment(soln, optimizer2.input)
         ## Calculate fitness from objective/constriant values
         for soln in optimizer2.population.current:
             soln.fitness_value = optimizer2.fitness.calculate(soln.parameters)
@@ -477,7 +518,7 @@ def run_single_cycle(cycle_input):
                     soln_list.append(optimizer2.eval_func(soln,optimizer2.input,xsdict))
 
             if 'cost_fuelcycle' in optimizer2.input.objectives.keys():
-                for soln in optimizer2.population.current:
+                for soln in optimizer2.population.current: # we will always calculate fuel cycle cost
                     soln.parameters = LWR_fuelcyclecost.get_fuelcycle_cost(soln, optimizer2.input)
             if 'av_fuelenrichment' in optimizer2.input.objectives.keys():
                 for soln in optimizer2.population.current:
@@ -553,10 +594,10 @@ def run_single_cycle(cycle_input):
     # Report best solution information in output file
     optimization_information = optools.Solution_Reporting()
     best_solution_info = optimization_information.best_solution_information(results_csv_loc)
+    print("Best Solution Info:",best_solution_info)
     logger.info("Best solution found in optimization: \n")
     for key in best_solution_info:
         logger.info(f'{key}: {best_solution_info[key]}')
-     
     with open(cycle_input.results_dir_name + "/best_solution_chromosome.csv", 'w') as csvfile:
         csvwriter = csv.writer(csvfile, delimiter=',', quoting=csv.QUOTE_NONE)
         csvwriter.writerow(best_solution_info['Chromosome'])
@@ -583,6 +624,7 @@ def run_single_cycle(cycle_input):
             max_fit = statistics[gen]['Average_Fitness']
             std_fit = statistics[gen]['Std_Fitness']
             file.write(f"{int(gen.split('_')[1])},{avg_fit},{max_fit},{std_fit}\n")
+
     #Plot statistics info if user turned on plot (don't plot)
     # if optimizer2.input.statistics_plots:
     #    optimization_information.plot_optimization_statistics()

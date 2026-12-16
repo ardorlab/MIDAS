@@ -211,7 +211,8 @@ def validate_input(keyword, value):
                                    'doppler_temperature_coefficient',
                                    'function_output',
                                    'list_sum',
-                                   'total_fitness_of_cycles']:
+                                   'total_fitness_of_cycles',
+                                   'equilibrium_deviation']:
                     raise ValueError(f"Requested objective/constraint '{key}' not supported.")
                 if new_key == 'aplhgr':
                     logger.warning("APLHGR requires 3d plotting of pin reconstruction.")
@@ -244,6 +245,11 @@ def validate_input(keyword, value):
                                 new_subitem[new_subsubkey] = new_subsubitem
                             else:
                                 raise ValueError(f"Requested settings for objective '{key}' must be nested with its applicable parameters.")
+                        elif new_subkey == 'equilibrium_cycles': # the number of equilibrium cycles at the end to consider
+                            if new_key == 'equilibrium_deviation':
+                                new_subitem = int(subitem)
+                            else:
+                                raise ValueError("The 'equilibrium_cycles' option is only available under the 'equilibrium_deviation' objective!")
                         elif new_subkey == 'critical_power':
                             new_subitem = float(subitem)
                         elif new_subkey == 'linear_power':
@@ -258,6 +264,8 @@ def validate_input(keyword, value):
                             raise ValueError(f"Linear heat generation rate requested in objectives but the linear power density is not provided.")
                         if new_key == 'aplhgr' and 'linear_power' not in item.keys():
                             raise ValueError(f"Average palnar linear heat generation rate requested in objectives but the linear power density is not provided.")
+                        if new_key == 'equilibrium_deviation' and 'equilibrium_cycles' not in item.keys():
+                            raise ValueError("'equilibrium_deviation' has been requested as an objective, but the number of cycles at the end of the cycle history that should be in equilibrium must be provided as an integer.")
                         new_item[new_subkey] = new_subitem #save modified parameter
                     #check parameters logic
                     if 'goal' not in new_item:
@@ -299,10 +307,9 @@ def validate_input(keyword, value):
             if 'number_of_generations' not in value.items():
                 new_dict['number_of_generations'] = 100
             if 'objectives' not in value.items():
-                new_dict['objectives'] = {'max_boron': {'goal': 'less_than_target', 'target': 1500, 'weight': 14.0},
-                                          'pinpowerpeaking': {'goal': 'less_than_target', 'target': 2.5, 'weight': 5000},
-                                          'fdeltah': {'goal': 'less_than_target', 'target': 1.65, 'weight': 5000},
-                                          'cycle_length': {'goal': 'maximize', 'weight': 1.0}}
+                new_dict['objectives'] = {} # initialize, defaults are added later in the process
+                # if no objectives are provided, then all objectives will be defaulted. otherwise, it only defaults the ones not provided
+
             if 'temperature' not in value.items():
                 new_dict['temperature'] = 100
 
@@ -342,11 +349,12 @@ def validate_input(keyword, value):
                         new_subdict = {}
                         for subkey, subitem in item.items():
                             sub_key = str(subkey).lower().replace(' ','_')
-                            if sub_key not in ['max_boron','pinpowerpeaking','fdeltah', 'cycle_length']:
+                            if sub_key == 'cycle_length':
+                                raise ValueError("Do not define the cycle length in the input for the suboptimization. Please use the 'cycle_length_plan' option to list the cycle lengths of all the cycles you wish to analyze.")
+                            elif sub_key not in ['max_boron','pinpowerpeaking','fdeltah','cost_fuelcycle']:
                                 raise ValueError(f"Requested objective/constraint '{sub_key}' not supported for the suboptimization.")
                             new_subitem = {}
                             if isinstance(subitem, dict):
-                                # set defaults here? or maybe below
                                 for subsubkey, subsubitem in subitem.items():
                                     subsubkey = str(subsubkey).lower()
                                     if subsubkey == 'goal':
@@ -361,7 +369,7 @@ def validate_input(keyword, value):
                                     new_subitem[subsubkey] = subsubitem
                             else:
                                 raise ValueError("Requested objective/constraint must be nested with its applicable parameters.")
-                            if 'weight' not in subitem.items():
+                            if 'weight' not in subitem.keys():
                                 new_subitem['weight'] = 1.00 # default weight
                             new_subdict[sub_key] = new_subitem
                         item = new_subdict
@@ -395,6 +403,16 @@ def validate_input(keyword, value):
                             new_subdict[subkey] = subitem
                         item = new_subdict
                 new_dict[key] = item
+            
+            # add objectives default if they have not been added yet
+            objectives_defaults = {'max_boron': {'goal': 'less_than_target', 'target': 1500, 'weight': 14.0},
+                                    'pinpowerpeaking': {'goal': 'less_than_target', 'target': 2.5, 'weight': 5000},
+                                    'fdeltah': {'goal': 'less_than_target', 'target': 1.65, 'weight': 5000},
+                                    'cost_fuelcycle': {'goal': 'minimize', 'weight': 0.00001}}
+            for default_key in objectives_defaults.keys():
+                if default_key not in new_dict['objectives'].keys():
+                    new_dict['objectives'][default_key] = objectives_defaults[default_key]
+
             return new_dict    # no error for not having it as it's not needed if it's not a multicycle calculation
 
 ## Algorithm Block ##
@@ -1410,7 +1428,7 @@ class Input_Parser():
             info = None
         
         self.loading_pattern = yaml_line_reader(info,'loading_pattern','none')
-        self.cycle_length_plan = yaml_line_reader(info,'cycle_length_plan',[18,18,18,18,18])
+        self.cycle_length_plan = yaml_line_reader(info,'cycle_length_plan',[18])
         self.num_cycles = len(self.cycle_length_plan)
 
         if self.calculation_type in ['single_cycle','eq_cycle','listsum','multi_cycle']:

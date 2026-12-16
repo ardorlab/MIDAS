@@ -38,8 +38,9 @@ def get_fuelcycle_cost(soln, input):
     
         x_p = input.fa_options['fuel'][FA_type]['enrichment'] # w.t.
         M_p = input.fa_options['fuel'][FA_type]['hm_loading'] # kg
-        fuelcycle_cost_total += calc_fuelcost(x_p,M_p)*multdict[i] # USD
-        
+
+        if FA_type.count('CYC') < 2: # Do not add the cost of reused fuel assemblies, which will have multiple 'CYC' labels on the name
+            fuelcycle_cost_total += calc_fuelcost(x_p,M_p)*multdict[i] # USD
         try:
             if input.fa_options['fuel'][FA_type]['blanket']:
                 blanket_type = input.fa_options['fuel'][FA_type]['blanket']
