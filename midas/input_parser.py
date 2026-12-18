@@ -1335,6 +1335,43 @@ def validate_input(keyword, value, incomp_input_obj=None):
 
             return new_dict
 
+    elif keyword == 'fuel_node_size':
+        value = float(value)
+
+
+    elif keyword == 'zone_definitions':
+        if isinstance(value, dict):
+            new_dict = {}
+            for key, item in value.items():
+                new_key = key.lower().replace(' ','_')
+                if isinstance(item, dict):
+                    new_item = {}
+                    for subkey, subitem in item.items():
+                        new_subkey = subkey.lower().replace(' ','_')
+                        if new_subkey == "num_nodes":
+                            new_item[new_subkey] = int(subitem)
+                        elif new_subkey == "order":
+                            new_item[new_subkey] = int(subitem)
+                        elif new_subkey == "node_height":
+                            new_item[new_subkey] = float(subitem)
+                        elif new_subkey == "optimized":
+                            new_item[new_subkey] = bool(subitem)
+                        elif new_subkey == "num_fuel_zones":
+                            new_item[new_subkey] = int(subitem)
+                        elif new_subkey == "xs":
+                            new_item[new_subkey] = subitem
+                    new_dict[new_key] = new_item
+
+                    if "order" not in new_item.keys():
+                        raise ValueError(f"'order' parameter missing from '{new_key}' in zone_definitions")
+                else: 
+                    raise ValueError("Each zone in 'zone_definitions' must be nested with its parameters.")
+            for key, item in new_dict.items():
+                if "optimized" not in item and "num_nodes" not in item:
+                    raise ValueError(f"'num_nodes' parameter missing from '{key}' in zone_definitions")
+
+            return new_dict
+
     elif keyword == 'bank_pattern':
         if value:
             value = value.lower().replace(" ","").split(",")
@@ -1771,6 +1808,8 @@ class Input_Parser():
         if (not self.pin_power_recon and 'pinpowerpeaking' in self.objectives.keys()) or (not self.pin_power_recon and 'fdeltah' in self.objectives.keys()):
             logger.warning('Pin power reconstruction is turned off but pin peaking factors are requested in objectives.')
         self.zone_discretize = yaml_line_reader(info, "zone_discretization", None, self)
+        self.zone_defintions = yaml_line_reader(info, "zone_definitions", None, self)
+        self.fuel_node_size = yaml_line_reader(info, "fuel_node_size", 1.0)
         self.bank_pattern = yaml_line_reader(info, "bank_pattern", None)
         self.control_bank_conf = yaml_line_reader(info, "control_bank_conf", None)
         crb_default = {'fully_inserted':50, 'fully_removed': 0}
