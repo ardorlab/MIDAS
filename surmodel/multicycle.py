@@ -195,8 +195,7 @@ def evaluate(solution, mc_input, xsdict):
     if "equilibrium_deviation" in mc_input.objectives.keys():
         solution.parameters['equilibrium_deviation']['value'] = total_std_dev
 
-    # process cycle_param_results to get final numbers for solution fitness function params
-    
+    print_cycle_history(solution,mc_input) # export out the cycle history 
     # return to proper working directory
     logger.debug(f"Returning to original working directory: {cwd}")
     os.chdir(cwd)
@@ -637,5 +636,207 @@ def run_single_cycle(cycle_input):
     # nevertheless, this can be resolved later
     logger.info(f'Execution completed after {TT.time()-ts:.5f} seconds')
 
+    
+    return
+
+def print_cycle_history(solution,mc_input): # Exports the fuel assembly history for each cycle
+    # Called while in the directory of the solution
+    
+    # List batches placed in each section (and how many times they've been burnt)
+    # obtain the cycles
+    cycle_chromosomes = []
+    
+    # obtain indexes belonging to each section
+    sec_idx = [[i for i, x in enumerate(optools.LP_map(mc_input,1)) if x == 1], [i for i, x in enumerate(optools.LP_map(mc_input,2)) if x == 1], [i for i, x in enumerate(optools.LP_map(mc_input,3)) if x == 1]]
+    
+    if mc_input.num_assemblies == 157:
+        mirrored_idxs = [1, 9, 16, 23, 29, 34, 38]
+        fa_to_bumap = {0:0,
+                       1:9, 2:10, 3:11, 4:12, 5:13, 6:14, 7:15, 8:16,
+                       9:18, 10:19, 11:20, 12:21, 13:22, 14:23, 15:24,
+                       16:27, 17:28, 18:29, 19:30, 20:31, 21:32, 22:33,
+                       23:36, 24:37, 25:38, 26:39, 27:40, 28:41,
+                       29:45, 30:46, 31:47, 32:48, 33:49,
+                       34:54, 35:55, 36:56, 37:57,
+                       38:63, 39:64}
+    elif mc_input.num_assemblies == 193:
+        mirrored_idxs = [1, 9, 17, 25, 32, 39, 45]
+        fa_to_bumap = {0:0,
+                       1:9, 2:10, 3:11, 4:12, 5:13, 6:14, 7:15, 8:16,
+                       9:18, 10:19, 11:20, 12:21, 13:22, 14:23, 15:24, 16:25,
+                       17:27, 18:28, 19:29, 20:30, 21:31, 22:32, 23:33, 24:34,
+                       25:36, 26:37, 27:38, 28:39, 29:40, 30:41, 31:42,
+                       32:45, 33:46, 34:47, 35:48, 36:49, 37:50, 38:51,
+                       39:54, 40:55, 41:56, 42:57, 43:58, 44:59,
+                       45:63, 46:64, 47:65, 48:66}
+
+    batch_numbers = {} # batch nums / labels to batch
+    # each batch should be uniquely identified by its nametag
+    num_batches = 0
+
+    with open('cycle_history.txt','w') as cfile:
+        cfile.write(f"CYCLE HISTORY FOR MULTICYCLE SOLUTION {solution.name}\n")
+        fully_burnt_batch_lines = [] # initialize - this will persist throughout all the cycles!        
+        for cyc_num in range(mc_input.num_cycles):
+            cfile.write(f"=============== CYCLE {cyc_num+1} ===============\n")
+            
+            with open(f'cycle_{cyc_num+1}/best_solution_chromosome.csv','r') as bestcyc:
+                best_chrom = bestcyc.readline()
+            best_chrom = best_chrom.replace("\n","").split(",")
+            
+            # assign batch numbers to "best chrom"
+            best_chrom_sort = deepcopy(best_chrom)
+            best_chrom_sort.sort() # .sort() modified the variable itself instead of returning the sorted version
+            best_chrom_sort = list(dict.fromkeys(best_chrom_sort)) # remove duplicates
+            for chrom in best_chrom_sort:
+                if chrom.count("CYC") == 1: # if this is 1, then this is a fresh batch and should be assigned a number
+                    num_batches += 1
+                    batch_numbers[chrom] = num_batches # assign batch number
+
+            cycle_chromosomes.append(best_chrom)
+
+            with open(f'cycle_{cyc_num+1}/optimizer_results.csv') as all_results:
+                all_res = all_results.readlines()
+            headers = all_res[0].replace("\n","").split(",")
+
+            for res in all_res:
+                res = res.replace("\n","").split(",")
+                res_chrom = res[-len(best_chrom):] # find the result chromosome
+                if best_chrom == res_chrom:
+                    best_res = res
+                    break
+
+            best_res_dict = {} # change to dictionary due to index difference issues
+            for idx in range(len(headers)-1): # don't include the chromosome
+                try:
+                    best_res_dict[headers[idx]] = float(best_res[idx])
+                except: # if you can't convert to a float, just save it as a string
+                    best_res_dict[headers[idx]] = best_res[idx]
+                      
+            cfile.write(f"Fitness: {best_res_dict['Fitness Value']}, Cost: {round(best_res_dict['cost_fuelcycle'])} USD, Cycle Length: {best_res_dict['cycle_length']} EFPD compared to {round(mc_input.cycle_length_plan[cyc_num] * 30.5 / 0.95)}\n") # params for the cycle
+            cfile.write(f"Fuel Loading Pattern: {str(res[-len(best_chrom):])}\n") # print the cycle chromosome
+            
+            batches_in_section = [] # find the batches used in this section
+
+            # Print out section-by-section data
+            for section in range(1,4):
+                cfile.write(f"Section {section}:\n")
+                lines_for_section = []
+                for idx in sec_idx[section-1]: # for each assembly
+                    # obtain batch tag
+                    batch_tag = best_chrom[idx].split("_")[0] # the _ symbol is the divider between different cycles
+                    batches_in_section.append(batch_tag) # append the batch tag
+                    
+                    # obtain previous cycle BUs (and their indexes)
+                    batch_tag_split = best_chrom[idx].split("-CYC")
+                    prev_bu_info = "" # initialize previous BU info holder
+
+                    if len(batch_tag_split) == 2: # fresh fuel only has one '-CYC' number in it
+                        pass
+                    else:    
+                        # obtain previous BU info
+                        for prev_bu_info_idx in range(1,len(batch_tag_split)-1): # e.g. if this is the second burn, len(batch_tag_split) would be 3 and thus this for loop only runs once, since there is only one previous burnup to collect
+                            prev_cyc = int(batch_tag_split[prev_bu_info_idx][0])
+                            prev_fa_idx = int(batch_tag_split[prev_bu_info_idx].split("_")[1])
+                            bu_avg_past = round(np.average(optools.obtain_prev_assembly_burnup(prev_cyc,fa_to_bumap[prev_fa_idx])),2)
+                            prev_bu_info = prev_bu_info + f" Cycle {prev_cyc} at Pos. {prev_fa_idx} with BU {bu_avg_past}"
+                    # find avg BU of the current cycle
+                    bu_avg_current = round(np.average(optools.obtain_prev_assembly_burnup(cyc_num+1,fa_to_bumap[idx])),2)
+                    
+                    # append info
+                    entry_string = f"Batch {batch_numbers[batch_tag]}, Assembly {batch_tag} at Pos. {idx} with BU: {bu_avg_current}"
+                    if len(prev_bu_info) != 0: # if there is previous history to include, include it
+                        entry_string = entry_string + f" (Previous History:{prev_bu_info})"
+                    
+                    # sidenote for mirrored indexes
+                    if idx in mirrored_idxs:
+                        entry_string = entry_string + " * This is a mirrored assembly, so there are different BUs on either side of the quarter core. This is the BU for the left side of the quarter core which is explicitly defined by the program rather than implicitly mirrored."
+
+                    entry_string = entry_string + "\n"
+
+                    lines_for_section.append(entry_string)
+                lines_for_section.sort() # Sort so that the assemblies appear in batch order
+
+                for line in lines_for_section:
+                    cfile.write(line)
+            
+            # "Standby" batches not being used   
+            # Obtain list of unused batches
+            unused_batches = []
+            for batch in batch_numbers.keys():
+                if batch not in batches_in_section:
+                    unused_batches.append(batch)
+            if len(unused_batches) == 0: # if all the batches used are fresh (unlikely, unless in the first cycle)
+                cfile.write("There are no unused previously burnt batches!\n")
+            else: # write the fuel inventory
+                cfile.write("Unused Fuel Inventory:\n")
+                unused_batch_lines = []
+                for unused_batch in unused_batches:
+                    # count the assemblies in the batch
+                    # do this by counting the number of times it appears in its fresh cycle
+                    unused_batch_first_cyc = int(unused_batch.split("-CYC")[1][0])
+                    assembly_count = cycle_chromosomes[unused_batch_first_cyc-1].count(unused_batch)
+                    
+                    # how many times has it been burnt?
+                    # count the number of LPs it appears in prior to this one
+                    burn_count = 0
+                
+                    cycles_used_in = []
+                    section_used_in = []
+                    
+                    for prev_cyc_chrom_idx in range(cyc_num): # e.g. if this is cycle # 3, then look at cycles 1 and 2
+                        for assembly_idx in range(len(cycle_chromosomes[prev_cyc_chrom_idx])):
+                            batch_tag_of_chrom = cycle_chromosomes[prev_cyc_chrom_idx][assembly_idx].split("_")[0]
+                            if unused_batch == batch_tag_of_chrom:
+                                burn_count += 1
+                                cycles_used_in.append(prev_cyc_chrom_idx) # cycles_used_in[-1] is the most recent cycle this assembly was used in
+                                for sec_num in range(len(sec_idx)):
+                                    if assembly_idx in sec_idx[sec_num]:
+                                        section_used_in.append(sec_num)
+                                        break
+                                break # only need to find it once, then skip to the next cycle to look for more burns
+                    
+ 
+                    # find average BUs of all the assemblies in this batch so far
+                    # obtain the most recent cycle this has been used in, grab all the assembly indexes from cycle_chromosomes, and then average it for all assemblies
+                    avg_bus_in_cycle = []
+                    for assembly_idx in range(len(cycle_chromosomes[cycles_used_in[-1]])):
+                        if unused_batch in cycle_chromosomes[cycles_used_in[-1]][assembly_idx]: # if the batch tag is found in the assembly
+                            avg_bus_in_cycle.append(np.average(optools.obtain_prev_assembly_burnup(cycles_used_in[-1]+1,fa_to_bumap[assembly_idx])))
+                   
+                    base_batch_line = f"Batch {batch_numbers[unused_batch]}: {unused_batch} {assembly_count} {'Assembly' if assembly_count == 1 else 'Assemblies'}"
+                    if burn_count < 3:
+                        unused_batch_line = base_batch_line + f". Batch was previously burnt {burn_count} time{'s' if burn_count > 1 else ''} and has a current average assembly BU of {round(np.average(avg_bus_in_cycle),2)}"
+                        unused_batch_line = unused_batch_line + "\n"
+                        unused_batch_lines.append(unused_batch_line)
+                    elif burn_count == 3: 
+                        fully_burnt_batch_line = base_batch_line + f". BU history:"
+                        for used_in_cyc in cycles_used_in:
+                            # get average BU
+                            avg_bus_in_cycle = []
+                            for assembly_idx in range(len(cycle_chromosomes[used_in_cyc])):
+                                if unused_batch in cycle_chromosomes[used_in_cyc][assembly_idx]: # if the batch tag is found in the assembly
+                                    avg_bus_in_cycle.append(np.average(optools.obtain_prev_assembly_burnup(used_in_cyc+1,fa_to_bumap[assembly_idx])))
+                            fully_burnt_batch_line = fully_burnt_batch_line + f" Cycle {used_in_cyc+1}, Section {section_used_in[cycles_used_in.index(used_in_cyc)]+1} BU {round(np.average(avg_bus_in_cycle),2)}"
+
+                        fully_burnt_batch_line = fully_burnt_batch_line + "\n"
+                        fully_burnt_batch_lines.append(fully_burnt_batch_line)
+                        batch_numbers.pop(unused_batch)
+                        # use pop() to remove key from batch_numbers for computational efficiecny, but save fully_burnt_batch_liens throughout all cycles as we want to show how the UNF inventory piles up over time
+                    # get rid of the ones burnt twice (eventually)    
+
+                
+                unused_batch_lines.sort() # sort by batch number
+                # do not sort fully_burnt_batch_lines as it is by order of being burnt out
+                
+                for line in unused_batch_lines:
+                    cfile.write(line)
+
+                if len(fully_burnt_batch_lines) != 0:
+                    cfile.write("Used Nuclear Fuel Storage Inventory:\n")
+                for line in fully_burnt_batch_lines: # write ENTIRE burnt inventory, since we want to visualize how the UNF storage stockpile increases
+                    cfile.write(line)
+
+def draw_cycle_history():
     
     return

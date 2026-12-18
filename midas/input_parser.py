@@ -909,6 +909,9 @@ def validate_input(keyword, value):
                     logger.warning(f"Cycle #{i+1} has a length of {value[i]} months! This is not practical for real-life use - cycles should be a multiple of six months.")
             if len(value) <= 0:
                 raise ValueError("Number of cycles must be greater than 0!")
+            elif len(value) >= 10:
+                print("WARNING: Ten or more cycles requested. This will break the current implementation of how cycle numbers are obtained for referencing past cycle data as the cycle number is more than one digit!")
+                logger.warning("Ten or more cycles requested. This will break the current implementation of how cycle numbers are obtained for referencing past cycle data as the cycle number is more than one digit!") # TODO: make a function that grabs the cycle number and maybe position indexes too accounting for these edge cases and replace the current implementation
         except TypeError:
             raise ValueError(f"Invalid value for 'cycle_length_plan': {value}. Must be a list of integers.")
 

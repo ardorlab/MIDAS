@@ -1511,3 +1511,16 @@ def LP_map_loader(input):
         if not found:
             raise ValueError(f"Position {i} in the fuel assembly map does not have any possible options in the genome. Please ensure that this slot has at least one assigned fuel assembly.")
     return input # return the input object with the maps added to the genome, though the return is not necessary as they should be directly adjusted already
+
+def obtain_prev_assembly_burnup(cycle_num,bu_idx):
+    # takes cycles number and BURNUP LIST INDEX to pull
+    cwd = Path(os.getcwd())
+
+    cyc_loc = cwd / f"cycle_{cycle_num}/best_bumap"
+
+    with open(cyc_loc,'r') as bu_file:
+        bu_lines = bu_file.readlines()
+    bu_line = bu_lines[bu_idx].replace("\n","").split(" ")
+    bu_line = list(map(float,bu_line))
+
+    return bu_line
