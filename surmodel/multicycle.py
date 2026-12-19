@@ -20,6 +20,10 @@ from pathlib import Path
 
 
 import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.colorizer as mcolorizer
+import matplotlib.colors as mcolors
+
 import os
 import logging
 import time as TT
@@ -195,7 +199,9 @@ def evaluate(solution, mc_input, xsdict):
     if "equilibrium_deviation" in mc_input.objectives.keys():
         solution.parameters['equilibrium_deviation']['value'] = total_std_dev
 
-    print_cycle_history(solution,mc_input) # export out the cycle history 
+    export_loading_history(solution,mc_input) # export out the cycle history for all the cycles
+    # draw_loading_history(solution,mc_input) # draw the cycle history with matplotlib for all the cycles
+
     # return to proper working directory
     logger.debug(f"Returning to original working directory: {cwd}")
     os.chdir(cwd)
@@ -639,7 +645,7 @@ def run_single_cycle(cycle_input):
     
     return
 
-def print_cycle_history(solution,mc_input): # Exports the fuel assembly history for each cycle
+def export_loading_history(solution,mc_input): # Exports the fuel assembly history for each cycle
     # Called while in the directory of the solution
     
     # List batches placed in each section (and how many times they've been burnt)
@@ -671,6 +677,7 @@ def print_cycle_history(solution,mc_input): # Exports the fuel assembly history 
                        45:63, 46:64, 47:65, 48:66}
 
     batch_numbers = {} # batch nums / labels to batch
+    batch_numbers_archive = {} # copy of batch_numbers since we modify batch_numbers for handling fully burnt fuel
     # each batch should be uniquely identified by its nametag
     num_batches = 0
 
@@ -692,6 +699,7 @@ def print_cycle_history(solution,mc_input): # Exports the fuel assembly history 
                 if chrom.count("CYC") == 1: # if this is 1, then this is a fresh batch and should be assigned a number
                     num_batches += 1
                     batch_numbers[chrom] = num_batches # assign batch number
+                    batch_numbers_archive[chrom] = num_batches
 
             cycle_chromosomes.append(best_chrom)
 
@@ -822,7 +830,7 @@ def print_cycle_history(solution,mc_input): # Exports the fuel assembly history 
                         fully_burnt_batch_line = fully_burnt_batch_line + "\n"
                         fully_burnt_batch_lines.append(fully_burnt_batch_line)
                         batch_numbers.pop(unused_batch)
-                        # use pop() to remove key from batch_numbers for computational efficiecny, but save fully_burnt_batch_liens throughout all cycles as we want to show how the UNF inventory piles up over time
+                        # use pop() to remove key from batch_numbers for computational efficiecny, but save fully_burnt_batch_lines throughout all cycles as we want to show how the UNF inventory piles up over time
                     # get rid of the ones burnt twice (eventually)    
 
                 
@@ -837,6 +845,73 @@ def print_cycle_history(solution,mc_input): # Exports the fuel assembly history 
                 for line in fully_burnt_batch_lines: # write ENTIRE burnt inventory, since we want to visualize how the UNF storage stockpile increases
                     cfile.write(line)
 
-def draw_cycle_history():
+    # Draw charts
+    # num_batches gives us the max batch num
+
+    bu_dataset = []
+    # initialize with zeroes
+    batch_dataset = []
+
+    for cycle_num in range(mc_input.num_cycles):
+        cycle_dataset = []
+        with open(f"cycle_{cycle_num+1}/best_bumap",'r') as ofile:
+            bu_lines = ofile.readlines()
+        for line in bu_lines: # probably not efficient to keep opening the file if we're only getting one value from it
+            bu_assembly = np.average(list(map(float,line.replace("\n","").split(" "))))
+            cycle_dataset.append(bu_assembly)
+        cycle_dataset = np.array(cycle_dataset).reshape(9,9)
+        bu_dataset.append(cycle_dataset)
+
+        batch_list = [0] * 81
+        
+        for assembly_idx in range(len(cycle_chromosomes[cycle_num])):
+            # find the batch
+            batch_tag = cycle_chromosomes[cycle_num][assembly_idx].split("_")[0]
+            batch_list[fa_to_bumap[assembly_idx]] = batch_numbers_archive[batch_tag]
+            # mirror
+            if assembly_idx in mirrored_idxs:
+               batch_list[1 + mirrored_idxs.index(assembly_idx)] = batch_numbers_archive[batch_tag]
+        batch_list = np.array(batch_list).reshape(9,9)
+        batch_dataset.append(batch_list)
     
+    # max of 5 per chart
+    cycle_counter = 0
+    while cycle_counter < mc_input.num_cycles:
+        first_cycle = cycle_counter + 1
+        cycs_left = mc_input.num_cycles - cycle_counter
+        if cycs_left < 5: # if less than five cycles left, adjust the plot accordingly
+            cycle_counter += cycs_left
+        else:
+            cycle_counter += 5
+            cycs_left = 5
+        fig, axs = plt.subplots(2,cycs_left) # plots 2 x cycs_left or (2x5 if we've hit the max per figure amount of 5 cycles per chart)
+
+        fig.suptitle(f'Loading History for {solution.name} (Cycles {first_cycle} to {cycle_counter})')
+
+        norm1 = mcolors.Normalize(vmin=0, vmax=50)
+        colorizer1 = mcolorizer.Colorizer(norm=norm1,cmap='inferno_r') # colorizer
+
+        base_list = ["#7e1e9c","#15b01a","#0343df","#f97306","#ff81c0","#653700","#e50000","#95d0fc","#029386","#96f97b","#c20078","#ffff14","#929591","#bf77f6","#033500","#d1b26f","#00ffff","#ae7181","#ff028d","#ffd1df"] # unique enough colors to be distinguished. repeats every 20 batches because we run out of workable colors
+        batch_color_list = ["white"] # zero means no assembly, so color it white
+        while len(batch_color_list) < num_batches: # keep adding loops of the 20 colors until we have enough for each batch
+            batch_color_list = batch_color_list + base_list
+
+        norm2 = mcolors.Normalize(vmax=num_batches)
+        batch_cmap = mcolors.ListedColormap(batch_color_list[0:num_batches])
+        colorizer2 = mcolorizer.Colorizer(norm=norm2,cmap=batch_cmap)
+
+        images = []
+        for ax, data in zip(axs.flat[0:cycs_left], bu_dataset[first_cycle-1:cycle_counter]): # BU map
+            ax.set_axis_off()
+            images.append(ax.imshow(data, colorizer=colorizer1))
+        for ax, data in zip(axs.flat[cycs_left:], batch_dataset[first_cycle-1:cycle_counter]): # batch map
+            ax.set_axis_off()
+            images.append(ax.imshow(data, colorizer=colorizer2))
+
+        fig.colorbar(images[cycs_left], ax=axs, orientation='horizontal', fraction=0.1, ticks=range(num_batches+1))
+        fig.colorbar(images[0], ax=axs, orientation='horizontal', fraction=0.1)
+
+        plt.show()
+        plt.savefig(f'loading_history_{first_cycle}-{cycle_counter}.png')
+
     return
