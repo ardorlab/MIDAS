@@ -1,0 +1,61 @@
+ ## Optimizer Block
+general:
+  optimizer: tabu_search
+  code_type: PARCS343_CFR
+  calc_type: coolant_flow_rate
+  results_directory_name: output_files
+  input_template: 
+    apply: TRUE
+    loc: './template.inp' 
+  clear_results: all_but_best
+  # initial_population: ./starting_point.csv
+
+optimization:
+  population_size: 2
+  number_of_generations: 100
+  objectives:
+    lhgr: 
+      output_index: 12
+      goal: less_than_target 
+      weight: 250
+      target: 19.4 
+      linear_power: 4.0359 
+    chfr:
+      output_index: 7
+      goal: greater_than_target
+      weight: 250.0
+      target: 1.9  
+    keff_rmse: 
+      output_index: 19
+      goal: meet_target
+      weight: 300000
+      target: 0.0  
+
+## Algorithm Settings
+algorithm:
+  construct_neighbors: mutate
+  num_tabu: 50
+  tabu_bands: 0.075 # for continous variable optimization
+  aspiration: 
+    method: improved_best
+
+## avialble genes
+gene_options:
+  cycle_flow_rate:
+    continuous_range: [2734, 3246]
+
+## Genome
+decision_variables:
+  # parameters used to fill each chromosome.
+  parameters:
+    cycle_flow_rate: 
+      map: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] # positions in chromosome that the gene populates
+
+## Calculation Settings
+optimization_data:
+  exec_walltime: 2700
+  eoc_extrapolate: False
+  xs_library_path: ../XS 
+  th_fdbk:
+    apply: True 
+    loc: ./../../../XS_new_10_20_25/LaSalle_paths.inp

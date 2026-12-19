@@ -1,0 +1,99 @@
+ ## Optimizer Block
+general:
+  optimizer: tabu_search
+  code_type: PARCS343_zones
+  calc_type: numeric_variable
+  results_directory_name: output_files
+  input_template: 
+    apply: TRUE
+    loc: './template.inp' 
+  clear_results: all_but_best
+  # initial_population: ./starting_point.csv
+
+optimization:
+  population_size: 2
+  number_of_generations: 100
+  objectives:
+    lhgr: 
+      output_index: 12
+      goal: less_than_target 
+      weight: 250
+      target: 19.4 
+      factor: 4.0359 
+    chfr:
+      output_index: 7
+      goal: greater_than_target
+      weight: 250.0
+      target: 1.9  
+    keff_rmse: 
+      output_index: 19
+      goal: meet_target
+      weight: 300000
+      target: 0.0  
+
+## Algorithm Settings
+algorithm:
+  construct_neighbors: mutate
+  num_tabu: 50
+  tabu_bands: 0.075 # for continous variable optimization
+  aspiration: 
+    method: improved_best
+
+## avialble genes
+gene_options:
+  assemb1:
+    continuous_range: [0.0, 1.0] 
+## Genome
+decision_variables:
+  # parameters used to fill each chromosome.
+  parameters:
+    assemb1: 
+      map: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] # positions in chromosome that the gene populates
+
+## Calculation Settings
+optimization_data:
+  fuel_node_size: 7.9375
+
+  exec_walltime: 2700
+  eoc_extrapolate: False
+  xs_library_path: ../XS 
+  th_fdbk:
+    apply: False
+    loc: ./../../../XS_new_10_20_25/LaSalle_paths.inp
+  zone_definitions: 
+    BOT_refl: 
+      num_nodes: 1
+      node_height: 12.5
+      order: 1
+      XS: 2
+    NAT: 
+      num_nodes: 1
+      node_height: 15.875
+      order: 2
+      XS: 56
+    Fuel: 
+      order: 3
+      optimized: True
+      node_height: 349.25 # should be wholy divisible by fuel_node_size
+      num_fuel_zones: 5
+      XS: [
+        4, 16, 16, 28, 42,
+        5, 17, 17, 29, 43,
+        6, 18, 18, 30, 44,
+        7, 19, 19, 31, 45
+      ]
+    N-V: 
+      num_nodes: 1
+      node_height: 7.9375
+      order: 4
+      XS: 57
+    N-T: 
+      num_nodes: 1
+      node_height: 7.9375
+      order: 5
+      XS: 58
+    TOP_refl: 
+      num_nodes: 1
+      node_height: 12.5
+      order: 6
+      XS: 1
