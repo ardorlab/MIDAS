@@ -291,7 +291,6 @@ class Solution():
                     new_batch['name'] = random.choice(assembly_list)
                     new_batch['first_cycle'] = 0 # is cycle_num right? it will be zero for the first cycle. I think that's fine - will be zero for fresh load
                     new_batch['first_section'] = section # if fresh fuel is placed into all the sections at cycle 1, then there will need to be some other way of differentiating them
-                    # this first_section is not needed in subsequent cycles has the fresh fuel from here on out is placed in cycle 1 (under normal calculations)
                     # theoretically, this method allows you to load fresh fuel in multiple sections in subsequent cycles, but that is unlikely
 
                     if len(assembly_list) == 1: # if there is only one assembly left, then the next batch must be the remainder of the available space
@@ -325,7 +324,7 @@ class Solution():
                     # There are no restrictions on which assemblies can be added in which section! So simply select all the available assemblies in the genome
                     new_batch['name'] = random.choice(assembly_list)
                     new_batch['first_cycle'] = cycle_num # cycle_num is used here. Keep in mind that the first cycle is cycle 0! I think that's fine - will be zero for fresh load
-
+                    new_batch['first_section'] = 1
                     if len(assembly_list) == 1: # if there is only one assembly left, then the next batch must be the remainder of the available space
                         new_batch['num'] = section_amts[0] - counter # remaining assemblies
                     elif section_amts[0] - counter < 6: # If there are five or less assemblies remaining, add the reaminder
@@ -529,19 +528,13 @@ class Solution():
             for batch in current_cycle[section_idx]:
                 # prepare a dictionary entry for that
                 if batch['first_cycle'] == cycle_num: # fresh fuel load - only need to write to genome
-                    if "first_section" in batch.keys(): # the first cycle may have some fresh assemblies in multiple sections, so append the section number if needed
-                        new_batch_name = f"{batch['name']}-CYC{cycle_num+1}-SEC{batch['first_section']}"
-                    else: # otherwise, we know the assembly is in the fresh fuel section
-                        new_batch_name = f"{batch['name']}-CYC{cycle_num+1}"
+                    # always print the section number
+                    new_batch_name = f"{batch['name']}-CYC{cycle_num+1}-SEC{section_idx+1}"
                     batch_dict = {'section':(section_idx+1),'constraint':{'type': 'meet_target', 'value': batch['num']}}
                     cycle_genome[new_batch_name] = batch_dict # add entry to genome
                     cycle_input.fa_options['fuel'][new_batch_name] = self.input.fa_options['fuel'][batch['name']] # copy the params for this fuel type
                 else: # burnt fuel load - need to write to FA_options and genome
-                    if "first_section" in batch.keys(): # if the batch is originally from the first cycle, account for the section number when tracking the name of the batches of the assembly
-                        # fresh fuel added in cycles are the first won't have a first_section as they are always added into the first section
-                        assembly_to_find = f"{batch['name']}-CYC{batch['first_cycle']+1}-SEC{batch['first_section']}" # search for this name in the output files
-                    else:
-                        assembly_to_find = f"{batch['name']}-CYC{batch['first_cycle']+1}"                        
+                    assembly_to_find = f"{batch['name']}-CYC{batch['first_cycle']+1}-SEC{batch['first_section']}" # search for this name in the output files
 
                     print("assembly to find",assembly_to_find)
 
@@ -567,7 +560,7 @@ class Solution():
                     # print("most recent cycle",most_recent_cycle)
                     for assembly_idx in range(0,len(most_recent_cycle)):
                         if assembly_to_find in most_recent_cycle[assembly_idx]: # use "in" since twice-burnt assemblies will have their location ID at the end, so assembly_to_find won't match exactly
-                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}-CYC{cycle_num+1}" # append the index to the name of the batch (which can include previous location history)
+                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}-CYC{cycle_num+1}-SEC{section_idx}" # append the index to the name of the batch (which can include previous location history)
                             # the current cycle number is also tacked on so that the chromosome name itself can serve as a history tracker for both the first and second burns
                             batch_dict = {'section':(section_idx+1),'constraint':{'type': 'max_quantity', 'value': multdict[assembly_idx]}} # TODO: add multiplicity instead of 4
                             # MAX_QUANTITY USED HERE B/C OF MULTIPLICITY ISSUES

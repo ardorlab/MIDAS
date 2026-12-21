@@ -738,16 +738,16 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
                     # obtain previous cycle BUs (and their indexes)
                     batch_tag_split = best_chrom[idx].split("-CYC")
                     prev_bu_info = "" # initialize previous BU info holder
-
                     if len(batch_tag_split) == 2: # fresh fuel only has one '-CYC' number in it
                         pass
                     else:    
                         # obtain previous BU info
                         for prev_bu_info_idx in range(1,len(batch_tag_split)-1): # e.g. if this is the second burn, len(batch_tag_split) would be 3 and thus this for loop only runs once, since there is only one previous burnup to collect
-                            prev_cyc = int(batch_tag_split[prev_bu_info_idx][0])
+                            prev_cyc = int(batch_tag_split[prev_bu_info_idx].split("-SEC")[0])
+                            prev_sec = int(batch_tag_split[prev_bu_info_idx].split("-SEC")[1].split("_")[0]) # grab the info between "-SEC" and the next "_", which is the section number
                             prev_fa_idx = int(batch_tag_split[prev_bu_info_idx].split("_")[1])
                             bu_avg_past = round(np.average(optools.obtain_prev_assembly_burnup(prev_cyc,fa_to_bumap[prev_fa_idx])),2)
-                            prev_bu_info = prev_bu_info + f" Cycle {prev_cyc} at Pos. {prev_fa_idx} with BU {bu_avg_past}"
+                            prev_bu_info = prev_bu_info + f" Cycle {prev_cyc} in Section {prev_sec} at Pos. {prev_fa_idx} with BU {bu_avg_past}"
                     # find avg BU of the current cycle
                     bu_avg_current = round(np.average(optools.obtain_prev_assembly_burnup(cyc_num+1,fa_to_bumap[idx])),2)
                     
@@ -782,7 +782,7 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
                 for unused_batch in unused_batches:
                     # count the assemblies in the batch
                     # do this by counting the number of times it appears in its fresh cycle
-                    unused_batch_first_cyc = int(unused_batch.split("-CYC")[1][0])
+                    unused_batch_first_cyc = int(unused_batch.split("-CYC")[1].split("-SEC")[0]) # remove the "-SEC" part
                     assembly_count = cycle_chromosomes[unused_batch_first_cyc-1].count(unused_batch)
                     
                     # how many times has it been burnt?
@@ -798,10 +798,9 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
                             if unused_batch == batch_tag_of_chrom:
                                 burn_count += 1
                                 cycles_used_in.append(prev_cyc_chrom_idx) # cycles_used_in[-1] is the most recent cycle this assembly was used in
-                                for sec_num in range(len(sec_idx)):
-                                    if assembly_idx in sec_idx[sec_num]:
-                                        section_used_in.append(sec_num)
-                                        break
+                                # you can obtain section number from the tag
+                                sec_num = int(cycle_chromosomes[prev_cyc_chrom_idx][assembly_idx].split("-SEC")[burn_count].split("_")[0]) # find the correct "-SEC" number 
+                                section_used_in.append(sec_num)
                                 break # only need to find it once, then skip to the next cycle to look for more burns
                     
  
@@ -825,7 +824,7 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
                             for assembly_idx in range(len(cycle_chromosomes[used_in_cyc])):
                                 if unused_batch in cycle_chromosomes[used_in_cyc][assembly_idx]: # if the batch tag is found in the assembly
                                     avg_bus_in_cycle.append(np.average(optools.obtain_prev_assembly_burnup(used_in_cyc+1,fa_to_bumap[assembly_idx])))
-                            fully_burnt_batch_line = fully_burnt_batch_line + f" Cycle {used_in_cyc+1}, Section {section_used_in[cycles_used_in.index(used_in_cyc)]+1} BU {round(np.average(avg_bus_in_cycle),2)}"
+                            fully_burnt_batch_line = fully_burnt_batch_line + f" Cycle {used_in_cyc+1}, Section {section_used_in[cycles_used_in.index(used_in_cyc)]} BU {round(np.average(avg_bus_in_cycle),2)}"
 
                         fully_burnt_batch_line = fully_burnt_batch_line + "\n"
                         fully_burnt_batch_lines.append(fully_burnt_batch_line)
