@@ -93,10 +93,8 @@ class Solution():
         Written by Nicholas Rollins. 10/11/2024
         """
         if calc_type == 'single_cycle':
-            print(f"generating a single cycle chromosome because the calculation type is {calc_type}")
             return self.LP_chromosome(genome, LWR_core_parameters)
         elif calc_type == 'multi_cycle':
-            print(f"generating a multicycle chromosome because the calculation type is {calc_type}")
             return self.MC_chromosome(genome, LWR_core_parameters)
         elif calc_type == 'eq_cycle':
             return self.EQ_chromosome(genome, batches, LWR_core_parameters)
@@ -128,21 +126,21 @@ class Solution():
                     if genome[gene]['constraint']['type'] == 'meet_target':
                         genes_with_specific_quantity.append([gene,deepcopy(genome[gene]['constraint']['value']),deepcopy(genome[gene]['map'])]) # easier to process if taken as a list
             
-            specific_quantity_load = True # flag for when too much of an assembly is placed
-            while sum(row[1] for row in genes_with_specific_quantity) > 0: # repeat until all required assemblies added
-                gene = random.choice(genes_with_specific_quantity) # don't add all of one assembly at once, otherwise this reduces the options avaialble to
-                
+            specific_quantity_load_passed = True # flag for when too much of an assembly is placed
+            while len(genes_with_specific_quantity) > 0: # repeat until all required assemblies added
+                gene = random.choice(genes_with_specific_quantity) # don't add all of one batch at once, otherwise this reduces the options avaialble too fast
                 # list of all valid locations for this assembly: map minus locations that already have n assembly
                 possible_locs = unfilled_locs.copy() # copy
             
                 for i in possible_locs.copy(): # step through each index of the unfilled map (not the initial map)
-                    if not gene[2][i] and i in possible_locs: # check if this is a valid map location - filled locations have already been removed in the previous loop
+                    if not gene[2][i] or (multidict[i] % 4 != 0 and gene[1] % 4 == 0): # check if this is a valid map location - filled locations have already been removed in the previous loop
+                        # the last and statement removes a possible location if it is an odd multiplicity spot and the assembly does not have an odd quantity
                         possible_locs.remove(i)
                 # print("Final possible locations:",possible_locs,"for gene",gene[0])
            
                 place_index = random.choice(possible_locs)
                 chromosome[place_index] = gene[0] # add the gene to a randomly selected valid location
-                gene[1] -= multidict[place_index] # remove 1 count from the value
+                gene[1] -= multidict[place_index] # remove the corresponding count from the value
                 unfilled_locs.remove(place_index) # mark as filled
                 # print("Genes w/ specific quantity:",genes_with_specific_quantity)
                 # print("Placing at position:",place_index)
@@ -150,11 +148,12 @@ class Solution():
                 if gene[1] == 0:
                     genes_with_specific_quantity.remove(gene)
                 elif gene[1] < 0: # if too much of the assembly has been placed, the random selection has not picked the right random locations to account for the multiplicty. Try again
-                    # print("Too much of assembly",gene[0],"placed. Retrying for to account for the multiplicity.")
-                    specific_quantity_load = False
+                    # print("Too much of assembly",gene[0],"placed. Retrying.")
+                    specific_quantity_load_passed = False
                     break
 
-            if specific_quantity_load:
+            # print("do")
+            if specific_quantity_load_passed:
                 # print("Remaining locations to be filled:",unfilled_locs)
                 # print("pre-filled chromosome with meet_target:",chromosome)
                 for i in unfilled_locs: # fill remaining locations
@@ -177,11 +176,12 @@ class Solution():
                                 invalid = False
                                 # print("Filled position",i,"with gene",gene)
                             else: # if this gene is not valid for this location, remove it from the options and retry
+                                # print("Gene {gene} is not valid for position {i}, removing it")
                                 gene_options.remove(gene)
                     else:
                         antihang += 1 # now that the choromosome is initialized with Nones, it can pass if there are no gene options. Ensure this doesn't occur
             
-            # print("final chromosome:",chromosome)
+           #  print("final chromosome:",chromosome)
             if len(chromosome) >= max(chromosome_length) and None not in chromosome:
                 chromosome_is_valid = True
             attempts += 1
@@ -256,205 +256,33 @@ class Solution():
     def MC_chromosome(self,genome,LWR_core_parameters):
         """
         Generates an initial solution for a multi-cycle problem.
-        A multi-cycle problem consists of a 3 x n list, where n is the number of cycles.
-        Each section within a cycle can hold any number of fuel assembly batches based on the provided fresh fuel assemblies.
-        Fuel assemblies for future cycles
-        
-        C. King 2026-11
+        A multi-cycle problem contains a series of weights/probabilities for determining which assembly to use. 
+        The chromosome has a series of n_cycles x n_section lists with the weights used for each section.
         """
+        # initialize chromosome
+        chromosome = []
+        for i in range(self.input.num_cycles):
+            chromosome.append([[],[],[]])
+        assembly_list = list(genome.keys())
+        # Make a dictionary of weights for each position in the chromosome
+        for cycle_idx in range(len(chromosome)):
+            # temporary: we give more weight to fresh assemblies in Section 1. can be adjusted as needed
+            for section_idx in range(len(chromosome[cycle_idx])):
+                weight_dict = {} # initialize
+                weight_dict["burns"] = {0: round(3 - section_idx + np.random.rand(),3), 1: round(section_idx + np.random.rand()*3,3), 2: round(section_idx + np.random.rand()*4.5,3)} # will you use a fresh assembly, a once-burnt assembly, or a twice-burnt assembly?
+                # temp: Section 1 will favor fresh FAs, Section 3 will favor twice-burnt FAs
+                weight_dict["prev_sections"] = {1: round((self.input.num_cycles - cycle_idx)/2 + np.random.rand(),3), 2: round(cycle_idx + np.random.rand(),3), 3: round(cycle_idx + np.random.rand()*1.67,3)} # from which section will you prefer to pull from? temp: later cycles will want to pull from section 1
+                weight_dict["prev_cycles"] = {} # probably won't be used too much, but you could use bias towards assemblies from a certain previous cycle
+                for i in range(cycle_idx):
+                    weight_dict["prev_cycles"][i] = 0.25 # let's just keep them all equal for now. Note that I'm using the cycle ID + 1 (e.g. starting from Cycle 1)
 
-        # count the number of assemblies in each region - remembering multiplicity!
-        multidict = LWR_Core_Shapes.get_symmetry_multiplicity(LWR_core_parameters[0],LWR_core_parameters[1],LWR_core_parameters[2],LWR_core_parameters[3])
-
-        section_amts = [] # build an array of the amounts of assemblies per region for validation purposes
-        for section in range(1,4):
-            section_amts.append(LWR_Core_Shapes.count_in_LP(multidict,LP_map(self.input,section))[1]) # get count of '1s' in the whole map (Accounting for multiplicty)
-
-        chromosome_is_valid = False
-        attempts = 0
-
-        while not chromosome_is_valid:
-            chromosome = []
-            for i in range(self.input.num_cycles):
-                chromosome.append([[],[],[]]) # initialize for three sections for n cycles
-            
-            # print("Has the chromosome been reset? see here:",chromosome)
-            # For Cycle 1 (fresh fuel in all sections - alternatively, the given LP)
-            for section in range(1,4): 
-                counter = 0
-                assembly_list = list(genome.keys())
-
-                while counter < section_amts[section - 1]:
-                    new_batch = {}
-                    # Dictionary has: name, first_cycle, num (of assemblies)
-                    # There are no restrictions on which assemblies can be added in which region! So simply select all the available assemblies in the genome
-                    new_batch['name'] = random.choice(assembly_list)
-                    new_batch['first_cycle'] = 0 # is cycle_num right? it will be zero for the first cycle. I think that's fine - will be zero for fresh load
-                    new_batch['first_section'] = section # if fresh fuel is placed into all the sections at cycle 1, then there will need to be some other way of differentiating them
-                    # theoretically, this method allows you to load fresh fuel in multiple sections in subsequent cycles, but that is unlikely
-
-                    if len(assembly_list) == 1: # if there is only one assembly left, then the next batch must be the remainder of the available space
-                        new_batch['num'] = section_amts[section - 1] - counter
-                    elif section_amts[section-1] - counter < 6: # If there are five or less assemblies remaining, add the reaminder
-                        new_batch['num'] = section_amts[section - 1] - counter
-                    else:
-                        new_batch['num'] = random.randint(1, np.floor((section_amts[section - 1] - counter)/4)) * 4 # TODO: hardcoded to add in multiples of four only (quarter symmetry only)
-                        # if this section hass an odd number of assemblies, the first batch should include this odd amount
-                        # this way, the odd amount can be at any size of assembly rather than always being a batch of 5 or 1
-                        if counter == 0: # check if this is the first batch added
-                            if section_amts[section - 1] % 4 != 0:
-                                new_batch['num'] += section_amts[section - 1] % 4 # add the odd-sized batch for multiplicity reasons
-
-                    assembly_list.remove(new_batch['name']) # Remove this assembly from the list of possible assemblies to use for the batch
-                    
-                    counter += new_batch['num']
-                    chromosome[0][section - 1].append(new_batch)
-
-            # print("Generated partial chromosome for cycle 1:", chromosome)
-            antihang_tripped = False
-            # For Cycle 2 to n (fresh fuel only in section 1)
-            for cycle_num in range(1,len(chromosome)):
-                # perform standard fresh load for first section from the available assemblies (at this viewpoint, there are no limitations on sections)
-                counter = 0
-                assembly_list = list(genome.keys())
-
-                while counter < section_amts[0]:
-                    new_batch = {}
-                    # Dictionary has: name, first_cycle, num (of assemblies)
-                    # There are no restrictions on which assemblies can be added in which section! So simply select all the available assemblies in the genome
-                    new_batch['name'] = random.choice(assembly_list)
-                    new_batch['first_cycle'] = cycle_num # cycle_num is used here. Keep in mind that the first cycle is cycle 0! I think that's fine - will be zero for fresh load
-                    new_batch['first_section'] = 1
-                    if len(assembly_list) == 1: # if there is only one assembly left, then the next batch must be the remainder of the available space
-                        new_batch['num'] = section_amts[0] - counter # remaining assemblies
-                    elif section_amts[0] - counter < 6: # If there are five or less assemblies remaining, add the reaminder
-                        new_batch['num'] = section_amts[0] - counter
-                    else:
-                        new_batch['num'] = random.randint(1, np.floor((section_amts[0] - counter)/4)) * 4 # randomize!
-                        if counter == 0: # check if this is the first batch added
-                            if section_amts[section - 1] % 4 != 0:
-                                new_batch['num'] += section_amts[section - 1] % 4 # add the odd-sized batch for multiplicity reasons
-
-
-                    assembly_list.remove(new_batch['name']) # Remove this assembly from the list of possible assemblies to use for the section
-                    
-                    counter += new_batch['num']
-                    chromosome[cycle_num][0].append(new_batch) # place fresh fuel in section 1
-                
-                # print("Generated partial chromosome for cycle",cycle_num+1,":",chromosome)
-                # use the previously burnt assemblies for the other two sections
-                # both sections processed at the same tiem
-                
-                # Obtain list of all previously used
-                # due to the inhomogeneity of the array, we sadly have no one-line solution
-                prev_batches = []
-                for cyc in chromosome[:cycle_num]:
-                    prev_batches.append(list(np.concatenate(cyc)))
-                prev_batches = list(np.concatenate(prev_batches))
-                print("All previous batches",prev_batches)
-
-                # remove duplicates and thrice burnt assemblies
-                temp_store = []
-                for b in prev_batches:
-                    print(f"{b} has {prev_batches.count(b)} appearances previously")
-                    if prev_batches.count(b) > 3: # validation check
-                        raise ValueError(f"The batch {b} has been used more than three times. Error!")
-                    if b not in temp_store and prev_batches.count(b) < 3:
-                        temp_store.append(b)
-                prev_batches = temp_store                
-
-                # print("Previous batches (after removing dupes):",prev_batches)
-                valid_section_combo = False
-                antihang = 0
-                # find combination for sections 2 and 3
-                while not valid_section_combo:
-                    # randomize the list
-                    # check if the list, in that order, matches the sizes of the two sections
-                    # any batches after that are simply not included
-                    prev_batches = np.array(prev_batches) # shuffling will require numpy array as random.shuffle needs a sequence, which can't be done with dictionairies
-                    np.random.shuffle(prev_batches)
-                    prev_batches = prev_batches.tolist()
-                    # print("Shuffled batches:",prev_batches)                    
-
-                    counter_section_2 = 0
-                    counter_section_3 = 0
-                    temp_section_2 = []
-                    temp_section_3 = []
-                    for batch in prev_batches:
-                        # section overflow checks to make sure the batch order fits
-                        if counter_section_2 > section_amts[1] or counter_section_3 > section_amts[2]:
-                            break # break and go straight to the antihang
-                        if counter_section_2 < section_amts[1]: # add to section 2 counter first
-                            counter_section_2 += batch['num']
-                            temp_section_2.append(batch) # build the working suggestion for the section
-                        elif counter_section_3 < section_amts[2]: # then add to section 3 counter
-                            counter_section_3 += batch['num']
-                            temp_section_3.append(batch)
-                        elif counter_section_2 == section_amts[1] and counter_section_3 == section_amts[2]: # both sections succesfully filled!
-                            valid_section_combo = True
-                            break
-                        # a potential issue - if you have multiple batches of 3 assemblies, due to mutliplicty these will not be able to fit into the core.
-                        # however, it'd still pass this check. is that fine?
-                    
-                    # with antihang, randomly distribute these assemblies within the two remaining sections until you get a total quantity thatfits                
-                    antihang += 1
-                    if antihang > 1000:
-                        print("antihang tripped, restarting multicycle chromosome generation from cycle 1")
-                        antihang_tripped = True # preserve trip info so that the general while loop continues to run with a new attempt
-                        break
-                        # Don't raise an error! Instead, simply retry with cycle 1's batches!
-                
-                chromosome[cycle_num][1] = temp_section_2 # add the finalizeds
-                chromosome[cycle_num][2] = temp_section_3
-                # print("Generated full chromosome for cycle",cycle_num+1,":",chromosome)
-
-            print("Generated full chromosome for all cycles in the multicycle calculation:", chromosome)
-            print("Running validity checks")
-
-        # validity checks
-            # once again, concatenating the whole chromosome proves to be more complicated than a one-line solution
-            all_the_batches = []
-            for cyc in chromosome[:cycle_num]:
-                all_the_batches.append(list(np.concatenate(cyc)))
-            all_the_batches = list(np.concatenate(all_the_batches))
-
-            chromosome_is_valid = True # there have been multiple checks for validity. set this to true, and only set it to false if any check fails
-            
-            if antihang_tripped:
-                chromosome_is_valid = False
-
-            # verify (again) that each batch is only burnt once
-            for b_verify in all_the_batches:
-                if all_the_batches.count(b_verify) > 3:
-                    print(f"Validity Check Failed: Batch {b_verify} is used {all_the_batches.count(b_verify)} times, which is greater than the maximum allowable amount of 3. Retrying.")
-                    chromosome_is_valid = False
-
-            for cycle in chromosome:
-                cycle_counter = 0
-                for section_idx in range(0,3):
-                    section_counter = 0 
-                    for batch in cycle[section_idx]:
-                        section_counter += batch['num']
-                        cycle_counter += batch['num']
-                    if section_counter != section_amts[section_idx]: # check that all region-specific numbers add up
-                        chromosome_is_valid = False
-                        
-                        print("Validity Check Failed: number of assemblies in each section does not add up! Retrying.")
-                        break 
-                if cycle_counter != LWR_core_parameters[2]: # check that the number of assemblies in each cycle matches the number of FA assemblies
-                    chromosome_is_valid = False
-                    # print("Number of FAs:",LWR_core_parameters[2],"Number in Chromosome:",cycle_counter)
-                    print("Validity Check Failed: number of assemblies in the whole core does not add up! Retrying.")
-                    break
-            
-            attempts += 1 # antihang
-            if attempts > 10000:
-                raise ValueError("Random solution generation has failed after 10,000 attempts. Consider checking the assembly maps and constraints.")
-
-        print("Validation checks passed, final chromosome:", chromosome)
-
+                weight_dict["fa_type"] = {}
+                for assembly in assembly_list:
+                    weight_dict["fa_type"][assembly] = round(np.random.rand(),3)
+                chromosome[cycle_idx][section_idx] = weight_dict        
+        
+        print("Multicycle chromosome:",chromosome)
         return chromosome
-
 
     def lat_chromosome(self,genome,core_parameters):
         
@@ -501,7 +329,193 @@ class Solution():
         
         return chromosome
 
-    def single_cycle_from_multicycle(self,cycle_num,cycle_input):
+    def generate_cycle_history(self,genome,LWR_core_parameters):
+        """
+        Generates a multi-cycle history based on the weights of the solution.
+        """
+        # count the number of assemblies in each region - remembering multiplicity!
+        multidict = LWR_Core_Shapes.get_symmetry_multiplicity(LWR_core_parameters[0],LWR_core_parameters[1],LWR_core_parameters[2],LWR_core_parameters[3])
+
+        section_amts = [] # build an array of the amounts of assemblies per region for validation purposes
+        for section in range(1,4):
+            section_amts.append(LWR_Core_Shapes.count_in_LP(multidict,LP_map(self.input,section))[1]) # get count of '1s' in the whole map (Accounting for multiplicty)
+
+        cycle_history_is_valid = False
+        attempts = 0
+        while not cycle_history_is_valid:
+            cycle_history_is_valid = True # set it to false at the validation checks if there's an issue
+
+            cycle_history = []
+            for i in range(self.input.num_cycles):
+                cycle_history.append([[],[],[]]) # initialize for three sections for n cycles
+
+            # Same process for each cycle. Nothing unique for the first cycle now!
+            batch_id = 1
+            past_batches = [] # initialize a list of the batches that are still in play with their their various properties for selection
+            for cycle_idx in range(self.input.num_cycles):
+                new_batches_in_cycle = []
+                for section_idx in range(3):
+                    counter = 0
+                    antihang = 0
+                    while counter < section_amts[section_idx]:
+                        # fresh assemblies is a bit of different process from the burnt assemblies, so we have a split here!
+                        # Roll for assembly type
+                        roll_burns = {0:self.chromosome[cycle_idx][section_idx]["burns"][0]} # fresh assembly is always an option!
+                        possible_options = deepcopy(past_batches)                        
+
+                        if len(possible_options) != 0: # of course, if there's no past batches at all, there's no point in seeing how many have a certain burnup amount
+                            for option in deepcopy(possible_options): # check for burn counts and build roll_burns
+                                # when a batch is reused, the current cycle gets appended onto prev_cycles. In subsequent loops in the same cycle, we want to make sure to not use it again.
+                                if option['prev_cycles'][-1] == cycle_idx:
+                                    possible_options.remove(option)
+                                elif option['num'] > (section_amts[section_idx] - counter): # remove any previous batches from consideration if they are larger than the remaining available space in the section
+                                    possible_options.remove(option)
+                                elif option['num'] % 4 != 0 and (section_idx+1) not in option['prev_sections']:
+                                    # So, here's the issue with multiplicity. There is one spot in the quarter-core that has a multiplicty of 1 (the specific section this is in depends on the selected loading streatgy)
+                                    # If an assembly is placed here, then when the batch is moved to a new section that DOESN'T have this odd multiplicity, it is impossible to make a loading pattern that works due to this constraint
+                                    # thus, any batch with, say, 5 assemblies, cannot be reused in a section that does not have an odd number of assemblies in it. Therefore, these batches can either not be reused in a different section. I suppose the alternative is removing one assembly from it, which is an option. TODO: try that?
+                                    possible_options.remove(option)
+                                else: # if a batch is not removed for any of the above reasons, we can update roll_burns accordingly to obtain our options for this cycle
+                                    if len(option['prev_cycles']) == 1 and 1 not in roll_burns.keys():
+                                        roll_burns[1] = self.chromosome[cycle_idx][section_idx]["burns"][1]
+                                    if len(option['prev_cycles']) == 2 and 2 not in roll_burns.keys():
+                                        roll_burns[2] = self.chromosome[cycle_idx][section_idx]["burns"][2]
+                                    # don't break the loop after finishing all the keys because we need to remove all the options that don't work
+
+                        result_burns = roll_result(roll_burns)
+                        
+                        if result_burns == 0: # fresh assembly
+                            new_batch = {}
+                            
+                            # there is no previous section / cycle, so we switch right to picking an assembly type!
+                            new_batch['fa_type'] = roll_result(self.chromosome[cycle_idx][section_idx]["fa_type"]) # it can be any assembly type!
+                            new_batch['id'] = batch_id # this way, we can have multiple batches with the same assembly type in the same section!
+                            new_batch['prev_cycles'] = [cycle_idx] # cycles this was used in
+                            new_batch['prev_sections'] = [section_idx+1]
+                            new_batch['name'] = f"Batch-{batch_id}-{new_batch['fa_type']}"
+
+                            if section_amts[section_idx] - counter < 6: # If there are five or less assemblies remaining, add the reaminder
+                                new_batch['num'] = section_amts[section_idx] - counter
+                            else: # otherwise, add in multiples of four
+                                new_batch['num'] = random.randint(1, np.floor((section_amts[section_idx] - counter)/4)) * 4 # TODO: HARDCODED FOR QUARTER SYMMETRY (multiple of four) - implement octagonal symmetry?
+                            # if this section hass an odd number of assemblies, the first batch should include this odd amount
+                            # this way, the odd amount can be at any size of assembly rather than always being a batch of 5 or 1
+                            if counter == 0: # check if this is the first batch added
+                                if section_amts[section - 1] % 4 != 0:
+                                    new_batch['num'] += section_amts[section_idx] % 4 # add the odd-sized batch for multiplicity reasons
+
+                            counter += new_batch['num']
+                            cycle_history[cycle_idx][section_idx].append(new_batch) 
+                            new_batches_in_cycle.append(new_batch)
+                            # print("Generated fresh assembly:",new_batch)
+                            batch_id += 1 # increment batch ID
+                        else: # burnt assemblies (result_burns = 1 or 2) 
+                            # print("Possible options (all previous batches):",possible_options) 
+                            # drop all the ones that do not have the requested number of burns
+                            roll_sections = {}
+                            for option in deepcopy(possible_options):
+                                if len(option['prev_cycles']) != result_burns: # this would also mean that anything that's been burnt more than three times will be automatically accounted for
+                                    possible_options.remove(option)
+                                else: # do the roll preparation for the second sort (section) for all the batches that aren't removed
+                                    if option['prev_sections'][-1] not in roll_sections.keys(): # check most recent sections and add the corresponding weight if its found
+                                        roll_sections[option['prev_sections'][-1]] = self.chromosome[cycle_idx][section_idx]['prev_sections'][option['prev_sections'][-1]]
+                                # at the end, if (for example) none of the most recent sections are section 2, section 2 is never added to roll_sections and so won't be selected
+                            # print("Possible options (non-matching burn counts removed):",possible_options)
+                            # pick a section
+                            result_section = roll_result(roll_sections)
+                            # drop all the ones that don't match the requested section
+                            # also, prep for the assembly roll at the same time! Get the pattern?
+                            roll_assembly = {}
+                            for option in deepcopy(possible_options):
+                                if option['prev_sections'][-1] != result_section:
+                                    possible_options.remove(option)
+                                else:
+                                    if option['fa_type'] not in roll_assembly.keys():
+                                        roll_assembly[option['fa_type']] = self.chromosome[cycle_idx][section_idx]['fa_type'][option['fa_type']]
+                            # print("Possible options (nonmatching sections removed):",possible_options)
+                            result_assembly = roll_result(roll_assembly)
+                        
+                            # drop all the ones that don't match the requested assembly
+                            roll_cycles = {}
+                            for option in deepcopy(possible_options):
+                                if option['fa_type'] != result_assembly:
+                                    possible_options.remove(option)
+                                else:
+                                    if option['prev_cycles'][-1] not in roll_cycles.keys():
+                                        roll_cycles[option['prev_cycles'][-1]] = self.chromosome[cycle_idx][section_idx]['prev_cycles'][option['prev_cycles'][-1]]
+
+                            # print("Possible options (nonmatching assemblies removed):",possible_options)
+                            result_cycle = roll_result(roll_cycles)
+
+                            # drop all the ones that don't match the requested cycle
+                            for option in deepcopy(possible_options):
+                                if option['prev_cycles'][-1] != result_cycle:
+                                    possible_options.remove(option)
+
+                            # Might consider removing the cycle requirement. It seems a bit pointless
+                            # print("Possible options (nonmatching cycles removed):",possible_options)
+
+                            # if at the end there's still multiple options, just pick one randomly (ha!)
+                            batch_choice_idx = past_batches.index(random.choice(possible_options))
+                            # we want to modify the item in past_batches and update it! So we must identify where it is in past_batches and update it from there
+                            
+                            reused_batch = past_batches[batch_choice_idx]
+                            # print("Reusing this batch:",reused_batch)
+                            reused_batch['prev_cycles'].append(cycle_idx)
+                            reused_batch['prev_sections'].append(section_idx+1)
+                            cycle_history[cycle_idx][section_idx].append(reused_batch)
+                            # print("Updated reused batch:",past_batches[batch_choice_idx])
+                            counter += reused_batch['num']
+                        antihang += 1
+                        if antihang > 10000:
+                            raise Exception("Antihang hit, break!")
+                # append all NEW batches for the cycle. Do NOT duplicate the batches reused in the cycle
+                past_batches = past_batches + new_batches_in_cycle
+
+            # print("Cycle history attempt:",cycle_history)
+
+            # append batch names
+            # we could use the actual batch objects but this just looks nicer
+            all_the_batches = []
+            for cyc in cycle_history:
+                for sec in cyc:
+                    for batch in sec:
+                        all_the_batches.append(batch['name'])
+            # print("all the batches",all_the_batches)
+            # verify that no batch is burnt more than once
+            for b_verify in all_the_batches:
+                if all_the_batches.count(b_verify) > 3:
+                    print(f"Validity Check Failed: Batch {b_verify} is used {all_the_batches.count(b_verify)} times, which is greater than the maximum allowable amount of 3. Retrying.")
+                    cycle_history_is_valid = False
+
+            for cycle in cycle_history:
+                cycle_counter = 0
+                for section_idx in range(0,3):
+                    section_counter = 0 
+                    for batch in cycle[section_idx]:
+                        section_counter += batch['num']
+                        cycle_counter += batch['num']
+                    if section_counter != section_amts[section_idx]: # check that all region-specific numbers add up
+                        cycle_history_is_valid = False
+                        
+                        print(f"Validity Check Failed: number of assemblies in section {section_idx+1} does not add up! There are {section_counter} assemblies when there should be {section_amts[section_idx]} assemblies! Retrying.")
+                        raise Exception("dead")
+                if cycle_counter != LWR_core_parameters[2]: # check that the number of assemblies in each cycle matches the number of FA assemblies
+                    cycle_history_is_valid = False
+                    # print("Number of FAs:",LWR_core_parameters[2],"Number in Chromosome:",cycle_counter)
+                    print(f"Validity Check Failed: number of assemblies in the whole core does not add up! There are {cycle_counter} assemblies when there should be {LWR_core_parameters[2]}! Retrying.")
+                    break
+            
+            attempts += 1 # antihang
+            if attempts > 10000:
+                raise ValueError("Random solution generation has failed after 10,000 attempts. Consider checking the assembly maps and constraints.")
+
+        print("Validation checks passed, final cycle history:",cycle_history)
+
+
+        return cycle_history
+
+    def single_cycle_from_multicycle(self,cycle_history,cycle_num,cycle_input):
         """
         Creates an initial loading pattern for a given cycle from the multicycle chromosome.
 
@@ -514,7 +528,7 @@ class Solution():
         multdict = LWR_Core_Shapes.get_symmetry_multiplicity(cycle_input.nrow,cycle_input.ncol,cycle_input.num_assemblies,cycle_input.symmetry)
 
         # Extract the current cycle in question
-        current_cycle = deepcopy(self.chromosome[cycle_num])
+        current_cycle = deepcopy(cycle_history[cycle_num])
 
         # genome is a dictionary of assemblies for the current cycle
         # prepare it using the batches in the current cycle
@@ -522,33 +536,32 @@ class Solution():
         
         # print("Assembly options before:",self.input.fa_options['fuel'])
             
-        print("last cycle:",self.chromosome[cycle_num-1])
         for section_idx in range(0,3): # step through each section in the given cycle and add it to the genome
-            print("Adding the batches for section",section_idx+1,"into the calculation")
+            # print("Adding the batches for section",section_idx+1,"into the calculation")
             for batch in current_cycle[section_idx]:
                 # prepare a dictionary entry for that
-                if batch['first_cycle'] == cycle_num: # fresh fuel load - only need to write to genome
+                if batch['prev_cycles'][0] == cycle_num: # The first entry in prev_cycles is fresh. In this case, we only need to write to genome
                     # always print the section number
                     new_batch_name = f"{batch['name']}-CYC{cycle_num+1}-SEC{section_idx+1}"
                     batch_dict = {'section':(section_idx+1),'constraint':{'type': 'meet_target', 'value': batch['num']}}
                     cycle_genome[new_batch_name] = batch_dict # add entry to genome
-                    cycle_input.fa_options['fuel'][new_batch_name] = self.input.fa_options['fuel'][batch['name']] # copy the params for this fuel type
+                    cycle_input.fa_options['fuel'][new_batch_name] = self.input.fa_options['fuel'][batch['fa_type']] # copy the params for this fuel type
                 else: # burnt fuel load - need to write to FA_options and genome
-                    assembly_to_find = f"{batch['name']}-CYC{batch['first_cycle']+1}-SEC{batch['first_section']}" # search for this name in the output files
+                    assembly_to_find = f"{batch['name']}-CYC{batch['prev_cycles'][0]+1}-SEC{batch['prev_sections'][0]}" # search for this name in the output files
 
-                    print("assembly to find",assembly_to_find)
+                    # print("assembly to find",assembly_to_find)
 
                     # We already know the first cycle and section this batch was used in from the name
                     # Grab the corresponding best_solution_chromosome.csv
                     # print("cwd",os.getcwd())
-                    most_recent_cycle_path = Path(os.getcwd() + f"/cycle_{batch['first_cycle']+1}/best_solution_chromosome.csv") # default most recent is the first cycle
-                    # remember multiplicities! if the batch goes into a seciton with multiplictiy 1, then it can only be used once??
+                    most_recent_cycle_path = Path(os.getcwd() + f"/cycle_{batch['prev_cycles'][0]+1}/best_solution_chromosome.csv") # default most recent is the first cycle
+                    # remember multiplicities! if the batch goes into a section with multiplictiy 1, then it can only be used once??
 
                     # Find if this is a twice-burnt assembly (and in which cycle/section it was previously used)
-                    for cycle_idx in range(batch['first_cycle'] + 1,cycle_num): # search in the cycles between the first cycle and the current one (exclusive)
-                        for section in self.chromosome[cycle_idx]:
+                    for cycle_idx in range(batch['prev_cycles'][0] + 1,cycle_num): # search in the cycles between the first cycle and the current one (exclusive)
+                        for section in cycle_history[cycle_idx]:
                             if batch in section:
-                                print(f"Batch has been found in section of cycle {cycle_idx+1}. This is a twice-burnt assembly.")
+                                # print(f"Batch has been found in section of cycle {cycle_idx+1}. This is a twice-burnt assembly.")
                                 most_recent_cycle_path = Path(os.getcwd() + f"/cycle_{cycle_idx+1}/best_solution_chromosome.csv")
                                 continue # past location identified, proceed
                                 # if batch is not in any of these previous cycles, it has only been burnt once
@@ -560,15 +573,13 @@ class Solution():
                     # print("most recent cycle",most_recent_cycle)
                     for assembly_idx in range(0,len(most_recent_cycle)):
                         if assembly_to_find in most_recent_cycle[assembly_idx]: # use "in" since twice-burnt assemblies will have their location ID at the end, so assembly_to_find won't match exactly
-                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}-CYC{cycle_num+1}-SEC{section_idx}" # append the index to the name of the batch (which can include previous location history)
+                            burnt_batch_name = f"{most_recent_cycle[assembly_idx]}_{assembly_idx}-CYC{cycle_num+1}-SEC{section_idx+1}" # append the index to the name of the batch (which can include previous location history)
                             # the current cycle number is also tacked on so that the chromosome name itself can serve as a history tracker for both the first and second burns
-                            batch_dict = {'section':(section_idx+1),'constraint':{'type': 'max_quantity', 'value': multdict[assembly_idx]}} # TODO: add multiplicity instead of 4
+                            batch_dict = {'section':(section_idx+1),'constraint':{'type': 'meet_target', 'value': multdict[assembly_idx]}} # ADD EACH ASSEMBLY INIVIDUALLY! TODO: add multiplicity instead of 4
                             # MAX_QUANTITY USED HERE B/C OF MULTIPLICITY ISSUES
-                            cycle_input.fa_options['fuel'][burnt_batch_name] = self.input.fa_options['fuel'][batch['name']] # {'type': 5, 'serial': 'no'} # TODO: type is fresh lol, will need to add a new type for burnt fuel assemblies
-                            print(f"New assembly added for cycle {cycle_num} in section {section_idx+1}: {batch_dict}")
+                            cycle_input.fa_options['fuel'][burnt_batch_name] = self.input.fa_options['fuel'][batch['fa_type']]
+                            # print(f"New assembly added for cycle {cycle_num+1} in section {section_idx+1}: {batch_dict}")
                             cycle_genome[burnt_batch_name] = batch_dict # add to genome
-        
-                            # Grab BUs after, for now let's do it all treating them like they're fresh
 
         # print("Assembly options after:",FA_opts)
         print("Cycle genome:", cycle_genome,"for cycle",cycle_num)
@@ -773,7 +784,7 @@ class Gene_Validity_check():
         symmetry = LWR_core_parameters[3]
         multdict = LWR_Core_Shapes.get_symmetry_multiplicity(num_rows, num_cols, num_FA, symmetry)
         gene_counts = LWR_Core_Shapes.count_in_LP(multdict,chromosome)
-        # print("Gene Counts",gene_counts)
+        print("Gene Counts",gene_counts)
         ## if chromosome represents a shuffling scheme, not a loading pattern, the LP needs to be extracted before this step.
         valid_genes_list = []
         for gene in genes_list:
@@ -798,7 +809,7 @@ class Gene_Validity_check():
         for gene in temp_gene_list:
             if not genome[gene]['map'][index] == 1:
                 valid_genes_list.remove(gene)
-
+        print(f"Valid Gene List for position {index}: {valid_genes_list}")
         if len(valid_genes_list) == 0: # if there are no valid genes
             raise ValueError(f"There are no genes available for location {index}. Check the constraints in the input file.")
 
@@ -1517,3 +1528,27 @@ def obtain_prev_assembly_burnup(cycle_num,bu_idx):
     bu_line = list(map(float,bu_line))
 
     return bu_line
+
+def roll_result(options):
+    """"
+    Takes a dictionary of keys and corresponding weights (items). Rolls a random number and returns the corresponding key.
+    """
+    
+    if len(options.keys()) == 0: # if the dictionary is empty
+        raise Exception("No options given for the random roll. Check how the options are being determined.")
+
+    total = 0
+    for key in options.keys():
+        total += options[key] # sum the total weights
+    
+    roll = np.random.uniform(0,total)
+    roll_count = 0
+    result = 0 # initialize result    
+    
+    for key in options.keys(): # "stacks" all the weights on top of each other, find where in this interval the float roll lies
+        roll_count += options[key] # add the weight to roll_count
+        if roll_count >= roll: # if roll is within the most recent interval upper bound and above the lower bound from the previous key, we have our result
+            result = key
+            break # result obtained, exit for loop
+    # print(f"Result is {result} with a total weight of {total} and a rolled value of {roll}. The options: {options}")
+    return result

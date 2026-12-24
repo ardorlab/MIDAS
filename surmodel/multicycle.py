@@ -47,9 +47,9 @@ def evaluate(solution, mc_input, xsdict):
     os.chdir(indv_dir)
 
 
-    print("MULTICYCLE INPUT:")
-    print("Multicycle Chromosome:",solution.chromosome)
-    print("Multicycle Output directory:",mc_input.results_dir_name)
+    # print("MULTICYCLE INPUT:")
+    # print("Multicycle Chromosome:",solution.chromosome)
+    # print("Multicycle Output directory:",mc_input.results_dir_name)
     # print("Num cycles:", mc_input.num_cycles)
     # print("Optimizer:",mc_input.methodology)
     # print("Pop Size:",mc_input.population_size)
@@ -62,6 +62,8 @@ def evaluate(solution, mc_input, xsdict):
     # print("Suboptimization Parameters:",mc_input.suboptimization)
 
     total_cycles_fitness = 0
+
+    cycle_history = solution.generate_cycle_history(mc_input.genome,[mc_input.nrow, mc_input.ncol, mc_input.num_assemblies, mc_input.symmetry, mc_input.calculation_type]) # generate a cycle history for this solution
 
     for cycle_num in range(mc_input.num_cycles):
         # include a more interpretable printout of each 
@@ -121,7 +123,7 @@ def evaluate(solution, mc_input, xsdict):
         cycle_input.secondary_cooling_schedule = mc_input.suboptimization['secondary_cooling_schedule']
 
         print(f"CYCLE {cycle_num+1} INPUT:")
-        cycle_input.genome = deepcopy(solution.single_cycle_from_multicycle(cycle_num,cycle_input)) # single_cycle_from_mutlicycle modifies asssembly_optionsdirectly
+        cycle_input.genome = deepcopy(solution.single_cycle_from_multicycle(cycle_history,cycle_num,cycle_input)) # single_cycle_from_mutlicycle modifies asssembly_optionsdirectly
         # add burn assemblies will have to be in the process above!
         # parcs_data can remain the same
         
@@ -130,7 +132,7 @@ def evaluate(solution, mc_input, xsdict):
         # print("Optimizer:",cycle_input.methodology)
         # print("Pop Size:",cycle_input.population_size)
         # print("Num Gens:",cycle_input.num_generations)
-        print(f"Objectives for cycle {cycle_num+1}: {cycle_input.objectives}")
+        # print(f"Objectives for cycle {cycle_num+1}: {cycle_input.objectives}")
         # print("Perturbation:",cycle_input.perturbation_type)
         # print("Assembly Options:",cycle_input.fa_options)
 
@@ -698,8 +700,8 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
             for chrom in best_chrom_sort:
                 if chrom.count("CYC") == 1: # if this is 1, then this is a fresh batch and should be assigned a number
                     num_batches += 1
-                    batch_numbers[chrom] = num_batches # assign batch number
-                    batch_numbers_archive[chrom] = num_batches
+                    batch_numbers[chrom] = int(chrom.split("Batch-")[1].split("-")[0]) # assign batch number
+                    batch_numbers_archive[chrom] = int(chrom.split("Batch-")[1].split("-")[0])
 
             cycle_chromosomes.append(best_chrom)
 
