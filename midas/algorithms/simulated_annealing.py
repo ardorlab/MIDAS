@@ -148,15 +148,34 @@ class SA_reproduction():
                 for i in range(num_mutations):
                     loc_to_mutate = random.randint(0, len(new_soln)-1) #choose a random gene
                     old_gene = new_soln[loc_to_mutate]
-                    gene_options = optools.Gene_Validity_check.contraceptive_check(input_obj, all_genes_list, all_gene_options,
-                                                                                    core_parameters, old_soln, [], loc_to_mutate)
-                    try:
-                        new_gene = random.choice(gene_options)
-                    except:
-                        break
-                    if new_gene != old_gene:
-                        if all_gene_options[new_gene]['map'][loc_to_mutate] == 1:
-                            new_soln[loc_to_mutate] = new_gene
+                    if input_obj.calculation_type == 'multi_cycle': # identical to mutate_by_gene in genetic_algorithm
+                        cycle_idx = int(np.floor(loc_to_mutate / 3))
+                        section_idx = loc_to_mutate - cycle_idx * 3
+                        print(f"Before Mutation of Cycle {cycle_idx} Section {section_idx} aka Loc {loc_to_mutate}: {new_soln[loc_to_mutate]}")
+                        # Don't reshuffle the entire section! Just change ONE probability!
+                        mutate_keys = list(new_soln[loc_to_mutate].keys())
+                        for key in deepcopy(mutate_keys): # remove any keys that are empty
+                            if len(list(new_soln[loc_to_mutate][key].keys())) == 0:
+                                mutate_keys.remove(key)
+
+                        mutate_key = random.choice(mutate_keys)
+                        mutate_subkey = random.choice(list(new_soln[loc_to_mutate][mutate_key].keys()))
+
+                        print(f"Mutating {mutate_key} and {mutate_subkey}")
+                        new_soln[loc_to_mutate][mutate_key][mutate_subkey] = new_soln[loc_to_mutate][mutate_key][mutate_subkey] * (np.random.rand() * 2 + 0.1) # max. change is doubling the weight, min. change is making the weight 10% of the original weight
+
+                        print(f"After mutation: {new_soln[loc_to_mutate]}")
+ 
+                    else:
+                        gene_options = optools.Gene_Validity_check.contraceptive_check(input_obj, all_genes_list, all_gene_options,
+                                                                                        core_parameters, old_soln, [], loc_to_mutate)
+                        try:
+                            new_gene = random.choice(gene_options)
+                        except:
+                            break
+                        if new_gene != old_gene:
+                            if all_gene_options[new_gene]['map'][loc_to_mutate] == 1:
+                                new_soln[loc_to_mutate] = new_gene
             chromosome_is_valid = optools.Gene_Validity_check.abortive_check(input_obj,all_genes_list,all_gene_options,\
                                                                             core_parameters,new_soln)
             if not chromosome_is_valid:

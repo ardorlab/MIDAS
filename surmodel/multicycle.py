@@ -914,5 +914,6 @@ def export_loading_history(solution,mc_input): # Exports the fuel assembly histo
 
         plt.show()
         plt.savefig(f'loading_history_{first_cycle}-{cycle_counter}.png')
+        plt.close()
 
     return

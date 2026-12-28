@@ -152,7 +152,6 @@ class Solution():
                     specific_quantity_load_passed = False
                     break
 
-            # print("do")
             if specific_quantity_load_passed:
                 # print("Remaining locations to be filled:",unfilled_locs)
                 # print("pre-filled chromosome with meet_target:",chromosome)
@@ -260,14 +259,12 @@ class Solution():
         The chromosome has a series of n_cycles x n_section lists with the weights used for each section.
         """
         # initialize chromosome
-        chromosome = []
-        for i in range(self.input.num_cycles):
-            chromosome.append([[],[],[]])
+        chromosome = [{}] * self.input.num_cycles * 3
+        
         assembly_list = list(genome.keys())
         # Make a dictionary of weights for each position in the chromosome
-        for cycle_idx in range(len(chromosome)):
-            # temporary: we give more weight to fresh assemblies in Section 1. can be adjusted as needed
-            for section_idx in range(len(chromosome[cycle_idx])):
+        for cycle_idx in range(self.input.num_cycles):
+            for section_idx in range(3):
                 weight_dict = {} # initialize
                 weight_dict["burns"] = {0: round(3 - section_idx + np.random.rand(),3), 1: round(section_idx + np.random.rand()*3,3), 2: round(section_idx + np.random.rand()*4.5,3)} # will you use a fresh assembly, a once-burnt assembly, or a twice-burnt assembly?
                 # temp: Section 1 will favor fresh FAs, Section 3 will favor twice-burnt FAs
@@ -279,7 +276,8 @@ class Solution():
                 weight_dict["fa_type"] = {}
                 for assembly in assembly_list:
                     weight_dict["fa_type"][assembly] = round(np.random.rand(),3)
-                chromosome[cycle_idx][section_idx] = weight_dict        
+
+                chromosome[cycle_idx * 3 + section_idx] = weight_dict
         
         print("Multicycle chromosome:",chromosome)
         return chromosome
@@ -345,7 +343,8 @@ class Solution():
         while not cycle_history_is_valid:
             cycle_history_is_valid = True # set it to false at the validation checks if there's an issue
 
-            cycle_history = []
+            cycle_history = [] # Keep cycles history as a 3 x n_cycles array
+            # the only reason the multicycle chromosome is a 1D array of dictionairies is because it's easier to mutate with a genetic algorithm
             for i in range(self.input.num_cycles):
                 cycle_history.append([[],[],[]]) # initialize for three sections for n cycles
 
@@ -360,7 +359,7 @@ class Solution():
                     while counter < section_amts[section_idx]:
                         # fresh assemblies is a bit of different process from the burnt assemblies, so we have a split here!
                         # Roll for assembly type
-                        roll_burns = {0:self.chromosome[cycle_idx][section_idx]["burns"][0]} # fresh assembly is always an option!
+                        roll_burns = {0:self.chromosome[cycle_idx * 3 + section_idx]["burns"][0]} # fresh assembly is always an option!
                         possible_options = deepcopy(past_batches)                        
 
                         if len(possible_options) != 0: # of course, if there's no past batches at all, there's no point in seeing how many have a certain burnup amount
@@ -377,9 +376,9 @@ class Solution():
                                     possible_options.remove(option)
                                 else: # if a batch is not removed for any of the above reasons, we can update roll_burns accordingly to obtain our options for this cycle
                                     if len(option['prev_cycles']) == 1 and 1 not in roll_burns.keys():
-                                        roll_burns[1] = self.chromosome[cycle_idx][section_idx]["burns"][1]
+                                        roll_burns[1] = self.chromosome[cycle_idx * 3 + section_idx]["burns"][1]
                                     if len(option['prev_cycles']) == 2 and 2 not in roll_burns.keys():
-                                        roll_burns[2] = self.chromosome[cycle_idx][section_idx]["burns"][2]
+                                        roll_burns[2] = self.chromosome[cycle_idx * 3 + section_idx]["burns"][2]
                                     # don't break the loop after finishing all the keys because we need to remove all the options that don't work
 
                         result_burns = roll_result(roll_burns)
@@ -388,7 +387,7 @@ class Solution():
                             new_batch = {}
                             
                             # there is no previous section / cycle, so we switch right to picking an assembly type!
-                            new_batch['fa_type'] = roll_result(self.chromosome[cycle_idx][section_idx]["fa_type"]) # it can be any assembly type!
+                            new_batch['fa_type'] = roll_result(self.chromosome[cycle_idx * 3 + section_idx]["fa_type"]) # it can be any assembly type!
                             new_batch['id'] = batch_id # this way, we can have multiple batches with the same assembly type in the same section!
                             new_batch['prev_cycles'] = [cycle_idx] # cycles this was used in
                             new_batch['prev_sections'] = [section_idx+1]
@@ -418,7 +417,7 @@ class Solution():
                                     possible_options.remove(option)
                                 else: # do the roll preparation for the second sort (section) for all the batches that aren't removed
                                     if option['prev_sections'][-1] not in roll_sections.keys(): # check most recent sections and add the corresponding weight if its found
-                                        roll_sections[option['prev_sections'][-1]] = self.chromosome[cycle_idx][section_idx]['prev_sections'][option['prev_sections'][-1]]
+                                        roll_sections[option['prev_sections'][-1]] = self.chromosome[cycle_idx * 3 + section_idx]['prev_sections'][option['prev_sections'][-1]]
                                 # at the end, if (for example) none of the most recent sections are section 2, section 2 is never added to roll_sections and so won't be selected
                             # print("Possible options (non-matching burn counts removed):",possible_options)
                             # pick a section
@@ -431,7 +430,7 @@ class Solution():
                                     possible_options.remove(option)
                                 else:
                                     if option['fa_type'] not in roll_assembly.keys():
-                                        roll_assembly[option['fa_type']] = self.chromosome[cycle_idx][section_idx]['fa_type'][option['fa_type']]
+                                        roll_assembly[option['fa_type']] = self.chromosome[cycle_idx * 3 + section_idx]['fa_type'][option['fa_type']]
                             # print("Possible options (nonmatching sections removed):",possible_options)
                             result_assembly = roll_result(roll_assembly)
                         
@@ -442,7 +441,7 @@ class Solution():
                                     possible_options.remove(option)
                                 else:
                                     if option['prev_cycles'][-1] not in roll_cycles.keys():
-                                        roll_cycles[option['prev_cycles'][-1]] = self.chromosome[cycle_idx][section_idx]['prev_cycles'][option['prev_cycles'][-1]]
+                                        roll_cycles[option['prev_cycles'][-1]] = self.chromosome[cycle_idx * 3 + section_idx]['prev_cycles'][option['prev_cycles'][-1]]
 
                             # print("Possible options (nonmatching assemblies removed):",possible_options)
                             result_cycle = roll_result(roll_cycles)
@@ -910,9 +909,8 @@ class Gene_Validity_check():
         if input_obj.calculation_type == 'single_cycle':
             valid_chromosome = Gene_Validity_check.check_constraints(genes_list, genome, parameters, child)
         elif input_obj.calculation_type == 'multi_cycle':
-            # valid_chromosome = Gene_Validity_check.check_constraints(genes_)
-            valid_chromosome = Gene_Validity_check.check_constraints(genes_list, genome, parameters, child)
-            print("Multi-cycle calculation type is not yet implemented.")
+            # There really aren't any checks to do for this. I guess we can verify that the size is right?
+            valid_chromosome = (input_obj.num_cycles * 3 == len(child)) # size would be num_cycles x num_sections
         elif input_obj.calculation_type == 'eq_cycle':
             # input arguments are different based on if the solution is generated in the initial population or not
             is_tuple = False 

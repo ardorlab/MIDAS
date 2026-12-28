@@ -701,7 +701,6 @@ def get_result(LPs, corebulist, xsdict, fabulist, faaxial, total_height, idx11, 
         if complete_flag:
             break
     # print BU map for run
-    print("WRITING BU MAP FOR RUN:")
     with open("bumap","w") as ofile:
         for burow_idx in range(len(bumap[0])):
             for bu_idx in range(len(bumap[0][burow_idx])-1):

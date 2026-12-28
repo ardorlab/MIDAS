@@ -557,10 +557,17 @@ class Optimizer():
         logger.info("Best solution found in optimization: \n")
         for key in best_solution_info:
             logger.info(f'{key}: {best_solution_info[key]}')
-            
+        
         with open(midas_data.__odir__ + "/best_solution_chromosome.csv", 'w') as csvfile:
             csvwriter = csv.writer(csvfile, delimiter=',', quoting=csv.QUOTE_NONE)
-            csvwriter.writerow(best_solution_info['Chromosome'])
+            if self.input.calculation_type == 'multi_cycle':
+                best_solution_as_text = []
+                for item in best_solution_info['Chromosome']:
+                    item = str(item).replace(',',';')
+                    best_solution_as_text.append(item)
+                csvwriter.writerow(best_solution_as_text) # the dictionaries for the weights in a multicycle run have commas in them, which break the delimeters. So, we replace with a different character
+            else:
+                csvwriter.writerow(best_solution_info['Chromosome'])
         
         statistics = optimization_information.optimization_statistics()
         last_gen_key = max(statistics.keys(), key=lambda x: int(x.split('_')[1]))  # Extracts last generation key
